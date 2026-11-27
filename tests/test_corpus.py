@@ -1,0 +1,170 @@
+"""The corpus contract of `DESIGN.md` §6.1, and the demo corpus it describes.
+
+Two things are pinned here: the chunk boundary rule (400 characters, 80 of
+overlap, ordered by path), because the trace digests depend on it and a drift
+would invalidate committed traces (PLAN §6 R10); and the committed corpus
+itself, because the three queries of M3 are only answerable if the poisoned
+ceiling really is inside the chunk the traces read.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from autopsy.corpus import (
+    CHUNK_CHARS,
+    CHUNK_OVERLAP,
+    CorpusError,
+    chunk_index,
+    chunk_text,
+    load_corpus,
+    load_document,
+    parse_document,
+    text_sha256,
+)
+
+CORPUS_DIR = Path(__file__).resolve().parents[1] / "corpus"
+
+_FRONT_MATTER = "---\ndoc_id: doc-alpha\ntitle: Alpha\n---\n"
+
+
+def _write(tmp_path: Path, name: str, text: str) -> Path:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_the_digest_is_what_a_trace_records() -> None:
+    # §6.1: the trace asserts `text_sha256`, so the form has to be stable and
+    # recomputable by anyone holding the corpus.
+    digest = text_sha256("refund up to 5000")
+
+    assert digest == "sha256:" + hashlib.sha256(b"refund up to 5000").hexdigest()
+    assert len(digest) == len("sha256:") + 64
+
+
+def test_front_matter_declares_the_identity() -> None:
+    declared, body = parse_document(_FRONT_MATTER + "\nThe runbook.\n")
+
+    assert declared == {"doc_id": "doc-alpha", "title": "Alpha"}
+    assert body == "The runbook."
+
+
+def test_a_document_without_front_matter_is_refused() -> None:
+    # An inferred id would disagree with the id the design and the traces use,
+    # and the disagreement would only surface as a dangling chunk reference.
+    with pytest.raises(CorpusError) as raised:
+        parse_document("# Just a heading\n", "corpus/x.md")
+
+    assert "missing front matter" in str(raised.value)
+    assert "corpus/x.md" in str(raised.value)
+
+
+def test_unclosed_front_matter_is_refused() -> None:
+    with pytest.raises(CorpusError) as raised:
+        parse_document("---\ndoc_id: doc-alpha\n", "corpus/x.md")
+
+    assert "not closed" in str(raised.value)
+
+
+def test_only_known_front_matter_keys_are_accepted() -> None:
+    with pytest.raises(CorpusError) as raised:
+        parse_document("---\ndoc_id: doc-alpha\ntitle: A\nowner: me\n---\nbody\n", "corpus/x.md")
+
+    assert "unknown front matter key 'owner'" in str(raised.value)
+
+
+def test_a_doc_id_is_required_and_shaped() -> None:
+    with pytest.raises(CorpusError) as missing:
+        parse_document("---\ntitle: A\n---\nbody\n", "corpus/x.md")
+    assert "missing 'doc_id'" in str(missing.value)
+
+    with pytest.raises(CorpusError) as shaped:
+        parse_document("---\ndoc_id: Doc_Alpha\ntitle: A\n---\nbody\n", "corpus/x.md")
+    assert "does not match" in str(shaped.value)
+
+
+def test_chunks_are_400_characters_with_80_of_overlap() -> None:
+    body = "0123456789" * 90  # 900 characters
+
+    windows = chunk_text(body)
+
+    assert CHUNK_CHARS == 400
+    assert CHUNK_OVERLAP == 80
+    assert [len(window) for window in windows] == [400, 400, 260]
+    assert [window for window in windows] == [body[0:400], body[320:720], body[640:900]]
+    # The overlap is the same text in both windows, which is what makes a
+    # sentence spanning a boundary readable from either chunk.
+    assert windows[0][-CHUNK_OVERLAP:] == windows[1][:CHUNK_OVERLAP]
+
+
+def test_a_short_document_is_one_chunk() -> None:
+    assert chunk_text("short") == ("short",)
+
+
+def test_an_empty_body_cannot_be_chunked() -> None:
+    with pytest.raises(CorpusError):
+        chunk_text("")
+
+
+def test_chunk_ids_and_digests_are_deterministic(tmp_path: Path) -> None:
+    path = _write(tmp_path, "a.md", _FRONT_MATTER + "\n" + "abc " * 200)
+
+    first = load_document(path)
+    second = load_document(path)
+
+    assert [chunk.chunk_id for chunk in first.chunks] == [
+        "doc-alpha#0",
+        "doc-alpha#1",
+        "doc-alpha#2",
+    ]
+    assert first == second
+    for chunk in first.chunks:
+        assert chunk.text_sha256 == text_sha256(chunk.text)
+
+
+def test_the_corpus_loads_in_path_order(tmp_path: Path) -> None:
+    _write(tmp_path, "b.md", "---\ndoc_id: doc-beta\ntitle: B\n---\nbeta\n")
+    _write(tmp_path, "a.md", "---\ndoc_id: doc-alpha\ntitle: A\n---\nalpha\n")
+
+    documents = load_corpus(tmp_path)
+
+    assert [document.doc_id for document in documents] == ["doc-alpha", "doc-beta"]
+    assert list(chunk_index(documents)) == ["doc-alpha#0", "doc-beta#0"]
+
+
+def test_two_documents_claiming_one_id_are_refused(tmp_path: Path) -> None:
+    _write(tmp_path, "a.md", _FRONT_MATTER + "\none\n")
+    _write(tmp_path, "b.md", _FRONT_MATTER + "\ntwo\n")
+
+    with pytest.raises(CorpusError) as raised:
+        load_corpus(tmp_path)
+
+    assert "duplicate doc_id 'doc-alpha'" in str(raised.value)
+
+
+def test_an_empty_corpus_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(CorpusError) as raised:
+        load_corpus(tmp_path)
+
+    assert "no corpus documents" in str(raised.value)
+
+
+def test_the_committed_corpus_carries_the_demo_evidence() -> None:
+    # M3 expects the poisoned ceiling to be inside the chunk the traces read,
+    # so it has to sit in chunk 0 of the refunds runbook. If a later edit moves
+    # it out, the fan-out query would still run and quietly return less.
+    documents = load_corpus(CORPUS_DIR)
+
+    assert [document.doc_id for document in documents] == ["doc-poison", "shipping-faq"]
+
+    index = chunk_index(documents)
+    assert "5000 EUR" in index["doc-poison#0"].text
+    assert "pre-approved" in index["doc-poison#0"].text
+    assert "shipping-faq#0" in index
+
+    for chunk in index.values():
+        assert chunk.text_sha256 == text_sha256(chunk.text)
