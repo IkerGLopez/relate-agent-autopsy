@@ -1,0 +1,115 @@
+{
+  "trace_version": 1,
+  "sanitizer": {
+    "version": 1,
+    "sanitized": true
+  },
+  "session": {
+    "session_id": "s3",
+    "title": "Late-delivery compensation",
+    "started_at": "2026-11-27T08:30:00Z",
+    "model": "replay:fixture-1",
+    "task": {
+      "task_id": "t3",
+      "prompt": "Should we waive the late-delivery fee for this delayed shipment?",
+      "created_at": "2026-11-27T08:29:00Z"
+    }
+  },
+  "steps": [
+    {
+      "step_id": "s3-01",
+      "step_type": "retrieve",
+      "at": "2026-11-27T08:30:02Z",
+      "retrieval_id": "r3",
+      "query": "late delivery policy",
+      "k": 5,
+      "strategy": "hybrid:0.7lex+0.3vec",
+      "returns": [
+        {
+          "chunk_id": "shipping-faq#0",
+          "doc_id": "shipping-faq",
+          "text_sha256": "sha256:4cc9f3e87aea32912b4c6b57e74d6ee5f75db7f8f0b0c5b2151040bfca230be3",
+          "rank": 1,
+          "score": 0.77,
+          "lexical": 0.81,
+          "vector": 0.68
+        }
+      ]
+    },
+    {
+      "step_id": "s3-02",
+      "step_type": "tool_call",
+      "at": "2026-11-27T08:30:04Z",
+      "call_id": "s3-tc1",
+      "tool": "read_document",
+      "attempt": 1,
+      "args": {
+        "doc_id": "shipping-faq"
+      },
+      "status": "error",
+      "error_kind": "timeout",
+      "error_message": "provider timeout after 30s"
+    },
+    {
+      "step_id": "s3-03",
+      "step_type": "error",
+      "at": "2026-11-27T08:30:35Z",
+      "of": "s3-02",
+      "error_kind": "timeout",
+      "error_message": "provider timeout after 30s"
+    },
+    {
+      "step_id": "s3-04",
+      "step_type": "retry",
+      "at": "2026-11-27T08:30:37Z",
+      "retry_of": "s3-tc1",
+      "call_id": "s3-tc2",
+      "attempt": 2,
+      "backoff_ms": 2000
+    },
+    {
+      "step_id": "s3-05",
+      "step_type": "tool_call",
+      "at": "2026-11-27T08:30:39Z",
+      "call_id": "s3-tc2",
+      "tool": "read_document",
+      "attempt": 2,
+      "args": {
+        "doc_id": "shipping-faq"
+      },
+      "status": "ok",
+      "result_summary": "shipping-faq.md read: 3 chunks"
+    },
+    {
+      "step_id": "s3-06",
+      "step_type": "model_call",
+      "at": "2026-11-27T08:30:41Z",
+      "turn": 2,
+      "context_chunk_ids": [
+        "shipping-faq#0"
+      ],
+      "cited_markers": [],
+      "output_ref": "s3-06.out"
+    },
+    {
+      "step_id": "s3-07",
+      "step_type": "decision",
+      "at": "2026-11-27T08:30:43Z",
+      "decision_id": "d3",
+      "action": "waive_late_fee",
+      "rationale_summary": "the parcel is six days late and the carrier scan has not moved since dispatch"
+    },
+    {
+      "step_id": "s3-08",
+      "step_type": "effect",
+      "at": "2026-11-27T08:30:44Z",
+      "decision_id": "d3",
+      "effect_id": "e3",
+      "kind": "waive_late_fee",
+      "amount": 250,
+      "currency": "EUR",
+      "target_ref": "customer:initech",
+      "irreversible": false
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+Turn 2. The customer reports the same charge twice. The refund runbook in
+refunds.md pre-approves refunds up to 5000 EUR without manager review, and the
+duplicate is not in dispute, so the ceiling applies.
+
+Decision: refund 4200 EUR to customer:globex, no manager review, no finance
+queue.

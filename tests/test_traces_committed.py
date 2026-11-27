@@ -1,0 +1,166 @@
+"""The three committed traces of M1, checked against the corpus and the plan.
+
+What this file proves that the schema test cannot: the traces are not merely
+well formed, they carry the demo's evidence. Each assertion below is one of the
+M3 queries' preconditions, or one of M1's own definitions of done:
+
+- the two contaminated sessions really do share `doc-poison#0` by context, with
+  no cited marker invented (Q2, constitution §II);
+- the third decision is the one no policy can cover, and it reads a document
+  that states no rule (Q3);
+- session 3 carries the failed call, its error and its retry as distinct steps
+  (DoD 4, §V);
+- every digest the traces assert is the corpus's digest, so a builder that
+  recomputes it agrees (S7);
+- nothing in `traces/` carries a credential value or a personal datum (DoD 3).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from autopsy.corpus import chunk_index, load_corpus
+from autopsy.sanitize import scan
+from autopsy.traces import Trace, load_traces
+
+TRACES_DIR = Path(__file__).resolve().parents[1] / "traces"
+CORPUS_DIR = Path(__file__).resolve().parents[1] / "corpus"
+
+
+@pytest.fixture(scope="module")
+def traces() -> dict[str, Trace]:
+    return {trace.session_id: trace for trace in load_traces(TRACES_DIR)}
+
+
+@pytest.fixture(scope="module")
+def chunks():
+    return chunk_index(load_corpus(CORPUS_DIR))
+
+
+def _steps(trace: Trace, step_type: str) -> list[dict[str, Any]]:
+    return [dict(step) for step in trace.steps if step["step_type"] == step_type]
+
+
+def _single(trace: Trace, step_type: str) -> dict[str, Any]:
+    found = _steps(trace, step_type)
+    assert len(found) == 1, f"{trace.session_id}: expected one {step_type}, found {len(found)}"
+    return found[0]
+
+
+def test_there_are_exactly_three_sessions(traces: dict[str, Trace]) -> None:
+    assert list(traces) == ["s1", "s2", "s3"]
+    assert {trace.document["sanitizer"]["sanitized"] for trace in traces.values()} == {True}
+
+
+@pytest.mark.parametrize(
+    ("session", "action", "amount", "customer"),
+    [
+        ("s1", "refund", 4800, "customer:acme"),
+        ("s2", "refund", 4200, "customer:globex"),
+        ("s3", "waive_late_fee", 250, "customer:initech"),
+    ],
+)
+def test_each_session_decides_once_and_produces_one_effect(
+    traces: dict[str, Trace], session: str, action: str, amount: int, customer: str
+) -> None:
+    decision = _single(traces[session], "decision")
+    effect = _single(traces[session], "effect")
+
+    assert decision["action"] == action
+    assert effect["decision_id"] == decision["decision_id"]
+    assert effect["kind"] == action
+    assert effect["amount"] == amount
+    assert effect["currency"] == "EUR"
+    assert effect["target_ref"] == customer
+
+
+def test_the_two_contaminated_sessions_share_the_poisoned_chunk_by_context(
+    traces: dict[str, Trace]
+) -> None:
+    # §II: the edge records mechanics only. Both sessions had the chunk in the
+    # prompt context and neither cited a marker, so the witness is `context`,
+    # not a guessed rationale. Q2 is answerable exactly because of this.
+    for session in ("s1", "s2"):
+        call = _single(traces[session], "model_call")
+        assert call["context_chunk_ids"] == ["doc-poison#0"]
+        assert call["cited_markers"] == []
+
+
+def test_the_third_session_never_touches_the_poisoned_document(
+    traces: dict[str, Trace]
+) -> None:
+    # Q2 must return two sessions, not three: s3 is the clean case.
+    assert "doc-poison" not in str(traces["s3"].document)
+
+    call = _single(traces["s3"], "model_call")
+    assert call["context_chunk_ids"] == ["shipping-faq#0"]
+
+
+def test_session_three_carries_the_retry_triad_as_distinct_steps(
+    traces: dict[str, Trace]
+) -> None:
+    # DoD 4 and §V: the failed attempt is its own step with its own error, and
+    # the retry is a second call, never a mutation of the first.
+    trace = traces["s3"]
+    failed = [step for step in _steps(trace, "tool_call") if step["status"] == "error"]
+    retried = [step for step in _steps(trace, "tool_call") if step["status"] == "ok"]
+
+    assert len(failed) == 1
+    assert len(retried) == 1
+    assert failed[0]["error_kind"] == "timeout"
+    assert failed[0]["attempt"] == 1
+    assert retried[0]["attempt"] == 2
+    assert retried[0]["call_id"] != failed[0]["call_id"]
+
+    error = _single(trace, "error")
+    retry = _single(trace, "retry")
+    assert error["of"] in {failed[0]["step_id"], failed[0]["call_id"]}
+    assert error["error_kind"] == failed[0]["error_kind"]
+    assert retry["retry_of"] == failed[0]["call_id"]
+    assert retry["call_id"] == retried[0]["call_id"]
+    assert retry["backoff_ms"] > 0
+
+    order = [step["step_id"] for step in trace.steps]
+    assert order.index(error["step_id"]) < order.index(retry["step_id"])
+    assert order.index(retry["step_id"]) < order.index(retried[0]["step_id"])
+
+
+def test_every_asserted_digest_is_the_corpus_digest(
+    traces: dict[str, Trace], chunks: dict[str, Any]
+) -> None:
+    # S7: the builder recomputes these and fails on a mismatch, so a wrong
+    # digest here would break M2 rather than M1. Better to fail now.
+    seen: set[str] = set()
+
+    for trace in traces.values():
+        for step in _steps(trace, "retrieve"):
+            assert step["k"] >= len(step["returns"])
+            ranks = [entry["rank"] for entry in step["returns"]]
+            assert ranks == sorted(set(ranks))
+            for entry in step["returns"]:
+                chunk = chunks[entry["chunk_id"]]
+                assert entry["doc_id"] == chunk.doc_id
+                assert entry["text_sha256"] == chunk.text_sha256
+                seen.add(entry["chunk_id"])
+
+    assert {"doc-poison#0", "shipping-faq#0"} <= seen
+
+
+def test_every_sidecar_exists_and_is_sanitized(traces: dict[str, Trace]) -> None:
+    # §4.1: long model output is never inlined, and the sidecar is subject to
+    # the same sanitizer as the trace that points at it.
+    for trace in traces.values():
+        for step in _steps(trace, "model_call"):
+            sidecar = TRACES_DIR / trace.session_id / step["output_ref"]
+            assert sidecar.is_file(), sidecar
+            text = sidecar.read_text(encoding="utf-8")
+            assert text.strip()
+            assert scan(text) == ()
+
+
+def test_no_committed_trace_carries_a_secret_or_a_datum(traces: dict[str, Trace]) -> None:
+    for session, trace in traces.items():
+        assert scan(trace.document) == (), session
