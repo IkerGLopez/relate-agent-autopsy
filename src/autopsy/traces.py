@@ -25,6 +25,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from autopsy.sanitize import scrub
+
 #: The only accepted version. A bump is its own commit (R10), never a quiet
 #: extra case in a branch.
 TRACE_VERSION = 1
@@ -520,7 +522,11 @@ def load_trace(path: str | Path) -> Trace:
     _validate_document(document, report)
     if report.entries:
         raise TraceError(trace_path, report.entries)
-    return Trace(path=trace_path, document=document)
+
+    # §4.5 is enforced on read as well as on write: a trace that reached disk
+    # by another route still cannot carry a credential value or a datum into
+    # the store. The sanitizer has the last word, and it reports every finding.
+    return Trace(path=trace_path, document=scrub(document))
 
 
 def load_traces(directory: str | Path) -> tuple[Trace, ...]:

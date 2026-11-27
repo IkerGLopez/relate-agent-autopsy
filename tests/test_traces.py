@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from autopsy.sanitize import REDACTED, SanitizationError
 from autopsy.traces import SUPPORTED_VERSIONS, TraceError, load_trace, load_traces
 from tests.support import renamed_session, write_trace
 
@@ -290,6 +291,32 @@ def test_two_files_claiming_one_session_are_refused(
         load_traces(tmp_path)
 
     assert "duplicate session_id 's1'" in str(raised.value)
+
+
+def test_loading_a_trace_enforces_the_sanitization_contract(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    # §VI holds on read too: a trace written by some other route cannot carry
+    # a credential or a datum into the store just because it parsed.
+    sample_trace["steps"][5]["x_note"] = "reply to someone@example.com"
+
+    with pytest.raises(SanitizationError) as raised:
+        load_trace(write_trace(tmp_path, sample_trace))
+
+    assert raised.value.findings[0].path == "steps[5].x_note"
+
+
+def test_loading_a_trace_redacts_a_secret_shaped_key(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    sample_trace["steps"][5]["x_note"] = "client_secret=plain"
+    sample_trace["steps"][1]["args"]["api_key"] = "a value the key classifies"
+
+    loaded = load_trace(write_trace(tmp_path, sample_trace))
+
+    # A key name inside a value is just text; the key is what redacts.
+    assert loaded.steps[5]["x_note"] == "client_secret=plain"
+    assert loaded.steps[1]["args"]["api_key"] == REDACTED
 
 
 def test_an_empty_directory_is_an_error_not_an_empty_store(tmp_path: Path) -> None:
