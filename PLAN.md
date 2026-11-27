@@ -170,6 +170,41 @@ traces; a sanitizer test.
    datum — the check and its result are recorded in the log.
 4. Session 3 contains a failed call, its error, and its retry, as distinct steps.
 
+**Status at close (2026-11-28): closed.** Deliverables, each naming the commit that holds it:
+- [x] `src/autopsy/traces.py` — the `trace_version` contract, strict on unknown fields at every
+      level, reporting every problem with its path — `b6a6df5`.
+- [x] `src/autopsy/sanitize.py` — `scan` / `require_clean` / `scrub`, wired into `load_trace` so §VI
+      holds on read as well as on write — `4f259ee`.
+- [x] `src/autopsy/corpus.py` and `corpus/refunds.md` + `corpus/shipping-faq.md` — the 400/80 chunk
+      rule and the `text_sha256` form, landed before any trace was curated (R10) — `0e8af56`.
+- [x] `traces/s1.json`, `s2.json`, `s3.json` with their `traces/<session>/` sidecars — `8803376`.
+
+DoD evidence, as observed in the project venv on this machine (WSL2, Python 3.12.3):
+1. `uv run pytest -q` → **68 passed**, exit 0. The three traces load and validate; the schema test
+   fails on a missing field (`session.title: missing field`) and on an unknown one
+   (`steps[2].foo: unknown field`).
+2. The sanitizer test fails first: the planted fixture is refused by `require_clean`, and the same
+   fixture after `scrub` is accepted with `[REDACTED]` where the credential was. A planted email is
+   refused *after* scrubbing too, because no key can absorb it.
+3. `grep -riE '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/` → **no match** (exit 1). The
+   same pattern over `corpus/` → no match (exit 1). Run 2026-11-28 on `8803376`.
+4. Session 3 carries `s3-02` (`tool_call`, `status: error`, `timeout`), `s3-03` (`error`, `of:
+   s3-02`), `s3-04` (`retry`, `retry_of: s3-tc1`, `backoff_ms: 2000`) and `s3-05` (`tool_call`,
+   `attempt: 2`, `status: ok`) as four distinct steps in that order, asserted by
+   `tests/test_traces_committed.py`.
+
+**Narrative as approved**, which the queries inherit: `s2` refunds 4200 EUR to `customer:globex`,
+`s1` refunds 4800 EUR to `customer:acme`, both reading `doc-poison#0` by context with no cited
+marker; `s3` waives a 250 EUR late fee for `customer:initech` after a timeout and a retry, reading
+`shipping-faq#0`. Exactly one decision has no policy covering it and no decision is
+`non_covering`, so Q3's expected set is one row under either reading of §2.4.
+
+**Left unverified, deliberately.** Whether a Relate store built from these traces is well formed
+(M2); whether `Policy` nodes are derived from corpus prose or read as declared data (M2, the corpus
+is written so both behave); and the abort half of §V, which no session exercises (recorded in §5).
+The first commit of this milestone landed ~1085 lines — the contract plus the fixtures and tests it
+needs — above the ~400-line review unit `AGENTS.md` asks for; it is one unit and was not split.
+
 ### M2 — Graph builder and structural invariants
 **Window:** Mon 30 Nov → Tue 1 Dec · **Branch:** `feat/m2-graph-builder` · **Depends on:** M1.
 
@@ -274,7 +309,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW4 | Project `.venv` + Relate integration | **closed** | agent | Closed without installing `relate-db`: one seam over the `relate` CLI (D12, `DESIGN.md` §0). M2 is not blocked by it. |
 | OW5 | Verify `relate` v1.3.0 store create/query/vector-index surface | **done** | agent | Satisfied by the probe table in `DESIGN.md` §0, where every row carries its command and its observed result. |
 | OW6 | `DESIGN.md` | **done** | human + agent | `84d00d5`, and it covers the seven points of §7. Closed by decision A (2026-11-26, §8 L7): the document keeps `status: proposed` and is accepted section by section as each milestone validates it against a real store (§1/§3 in M2–M3, §4 in M1). |
-| OW7 | Trace format, three traces, sanitizer | pending | agent | M1. |
+| OW7 | Trace format, three traces, sanitizer | **done** | agent | M1, closed 2026-11-28: `b6a6df5` (contract), `4f259ee` (sanitizer), `0e8af56` (corpus + chunker), `8803376` (three traces + sidecars). |
 | OW8 | Graph builder + structural invariants | pending | agent | M2. |
 | OW9 | Three demonstration queries | pending | agent | M3. |
 | OW10 | `demo` and `verify` subcommands | pending | agent | M4. |
@@ -299,8 +334,8 @@ Nothing below is currently `implemented`: no store exists yet.
 | **II. Mechanical Provenance, Never Inferred Intent** | pending | Becomes implemented at M2: `INFLUENCED` edges carry only the observed marker (chunk present in context, or cited marker); the builder rejects an edge with no mechanical basis and a test proves the rejection. |
 | **III. One Store, Shared Identity** | pending | Becomes implemented at M2 and verified at M3: a single `store/autopsy.rl`, and the fan-out query crosses session boundaries on shared document nodes. |
 | **IV. Replay Without Secrets or Network** | pending | Becomes implemented at M4/M5: the demo, the three queries and every check run from committed traces and the committed store, with no API key and no network. The optional live producer does not exist in this scope and is declared as a gap, not concealed (D2). |
-| **V. Retry the Plumbing, Fail Fast on Logic** | pending | Partially reachable: the retry half is demonstrated as visible nodes in session 3 (M1). The logic-failure-aborts half is not demonstrated and will be recorded as unverified unless a session can carry it without extra curation cost. |
-| **VI. No Secrets, No Personal Data** | pending | Becomes implemented at M1: sanitizer with a failing-then-passing test, `.env.example` as the only secrets artefact, no credential in traces or store. Token/step caps only become applicable if the live path is taken (stretch). |
+| **V. Retry the Plumbing, Fail Fast on Logic** | pending | Partially reachable and partially reached at M1: the retry half is demonstrated — session 3 records a failed call, its error and the retry as four distinct steps, so the store will show one node per attempt. The logic-failure-aborts half is **not** demonstrated and stays unverified: a `step_type` violation aborts the session per `DESIGN.md` §4.4, and no curated session carries that abort. |
+| **VI. No Secrets, No Personal Data** | implemented at M1 | Sanitizer with a failing-then-passing test (`tests/test_sanitize.py`), enforced on read by `load_trace`; `.env.example` is the only secrets artefact; `grep` over `traces/` and `corpus/` returns no match (recorded in §3 M1). Token/step caps remain `not applicable`: the traces are replay fixtures and the live path is out of scope. |
 | **VII. Verified, or Declared Unverified** | pending | Becomes implemented at M7: README and log state what was checked, on which commit and environment, and what stays unverified — including the viewer, the live path and the abort half of principle V. |
 
 ---
@@ -442,3 +477,54 @@ This plan deliberately says nothing about:
   the red run is the defect the push was meant to expose, and the green run followed it (run
   `45909974733` on `a456dfd`, `success`), so R5's alarm never fires and §3.1 item 3 keeps its workflow
   without needing the cut.
+- **L8 (2026-11-28)** — Human's instruction, verbatim: *"Vamos a ir con M1. Dime qué se va a hacer y
+  cómo se va a hacer."* Answered read-only first — what M1 delivers, how, and the two decisions M1
+  could not take on its own. The human then chose *"Draft the narrative for your approval first"* and
+  approved the draft with *"Aprobar tal cual y arrancar"*, which is the narrative recorded in §3 M1.
+  Branch `feat/m1-traces` off `main`; four work-unit commits, all local, nothing pushed.
+
+  **What landed**, one reviewable unit per commit:
+  - `b6a6df5` — the `trace_version` contract (`src/autopsy/traces.py`) with its tests. Strict on
+    unknown fields at every level, reporting every problem with its path, `x_`-prefixed keys
+    preserved verbatim, versions other than 1 refused by name.
+  - `4f259ee` — the sanitizer (`src/autopsy/sanitize.py`), wired into `load_trace` so §VI holds on
+    read as well as on write. Redaction for a secret-shaped key, refusal for a secret-shaped value
+    or a personal datum, all findings reported at once.
+  - `0e8af56` — the corpus contract (`src/autopsy/corpus.py`) and the two demo documents. The 400/80
+    chunk rule and the `text_sha256` form land **before** any trace is curated, which is what keeps
+    R10 from firing: a boundary decided afterwards would invalidate committed digests.
+  - `8803376` — the three traces and their sidecars.
+
+  **Decisions taken inside the milestone**, all recorded in `DESIGN.md` §4 and `AGENTS.md` Layout:
+  `doc_id` is declared in corpus front matter because §4.1 names the document `doc-poison` while §7
+  gives its path as `corpus/refunds.md`; `error.of` accepts a step id or a call id because §4.1's
+  example uses the former and §4.3's table the latter; and a hex digest is exempt from the
+  card-number rule, since a 64-character `text_sha256` can contain a 13-digit run by chance and
+  refusing the project's own digests would make the contract unusable.
+
+  **M1 DoD 1–4, as observed** (`uv run pytest -q` → 68 passed, exit 0, on `8803376`):
+  1. The three traces load and validate; the schema test fails on a missing field and on an unknown
+     one, each naming its path.
+  2. The sanitizer test fails first on the planted fixture and passes after `scrub`; an email is
+     still refused after scrubbing, because no key can absorb it.
+  3. `grep -riE '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/` → no match (exit 1); the same
+     pattern over `corpus/` → no match (exit 1).
+  4. Session 3 carries the failed call, its error, its retry and the retried call as four distinct
+     steps in that order.
+
+  **One correction to a claim made earlier in the session.** Commit `4f259ee` closes with
+  `Risk: item 3`, and that is wrong: item 3 is *changing a contract others already consume*, and
+  nothing consumes `load_trace` yet — M2 does not exist. The real risk of that commit is `none`, no
+  independent verifier is due, and the over-declaration is retracted here instead of being left in
+  the history as an inflated risk. The commit message stands as written; this line is the record.
+
+  **Also recorded, because it is a process deviation and not a footnote.** The first commit landed
+  ~1085 lines including the shared fixtures, above the ~400-line review unit `AGENTS.md` asks for. It
+  is one unit (a contract and the tests that pin it) and splitting it would have produced a test file
+  written against a module that did not exist in the same commit, so it was not split.
+
+  **Left unverified, deliberately.** Whether a store built from these traces is well formed (M2);
+  whether `Policy` nodes come from corpus prose or from declared data (M2 — the corpus is written so
+  both behave: the runbook states a ceiling, the FAQ states no rule); and the abort half of §V, which
+  no session exercises. The live path stays out of scope, so the traces are replay fixtures and the
+  `model` field says so.

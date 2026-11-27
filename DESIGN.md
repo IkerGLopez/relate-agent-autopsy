@@ -656,6 +656,17 @@ fail first, pass after the scrubber, and reject the email; and `grep -riE
 '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/` is run and recorded before each trace commit
 (M1.3). `.env.example` is the only secrets artefact in the repository (§VI).
 
+**Status at M1 (2026-11-28): §4 validated against the committed traces.** The contract of §4.1–§4.5
+is enforced by `src/autopsy/traces.py` and `src/autopsy/sanitize.py`, and
+`tests/test_traces_committed.py` recomputes every `text_sha256` against `corpus/`. Two readings the
+implementation had to settle, recorded here so a later reader does not re-litigate them:
+
+- `doc_id` is declared in corpus front matter, not inferred from the filename: §4.1 names the
+  document `doc-poison` while §7 gives its path as `corpus/refunds.md`, and a filename cannot be
+  both.
+- `error.of` accepts a step id or a call id — the example above uses the step id, the §4.3 table
+  says call id — and either resolves to the owning `ToolCall`.
+
 ---
 
 ## 5. Viewer

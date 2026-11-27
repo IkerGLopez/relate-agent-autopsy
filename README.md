@@ -90,7 +90,8 @@ uv run python -m autopsy verify   # M4, regeneration check
 
 | Path | What it is | Exists today |
 | --- | --- | --- |
-| `traces/` | one sanitized JSON trace per session, versioned by `trace_version` | no (M1) |
+| `traces/` | one sanitized JSON trace per session, versioned by `trace_version` | yes (M1) |
+| `corpus/` | the demo documents as Markdown, referenced by `chunk_id` | yes (M1) |
 | `store/autopsy.rl` | the committed single-file store — the deliverable | no (M2) |
 | `queries/` | the three demonstration queries | no (M3) |
 | `src/autopsy/` | the package: command surface and the Relate seam | yes |

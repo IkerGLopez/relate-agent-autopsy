@@ -37,11 +37,11 @@ This document is the specification a worker reads; it quotes rather than restate
 
 | ID | Task | Spec | Route | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | `traces.py`: schema walker, reference checks; `tests/test_traces.py` | S1 S2 S5 | inline | `1` |
-| T2 | `sanitize.py`: key redaction, value refusal, idempotence; `tests/test_sanitize.py` | S3 | inline | `2` |
-| T3 | `corpus.py`: front matter, 400/80 chunking, `text_sha256`; the two corpus documents | S6 S7 | inline | `3` |
-| T4 | Curate `traces/s1.json`, `s2.json`, `s3.json` and sidecars; null/1 commits | S1 S4 S5 S6 | inline | `4` |
-| T5 | Close M1 in `PLAN.md` (DoD, OW7, §5 V/VI); record the `grep`; validate `DESIGN.md` §4 | S1–S8 | inline | `5` |
+| T1 | `traces.py`: schema walker, reference checks; `tests/test_traces.py` | S1 S2 S5 | inline | `b6a6df5` |
+| T2 | `sanitize.py`: key redaction, value refusal, idempotence; `tests/test_sanitize.py` | S3 | inline | `4f259ee` |
+| T3 | `corpus.py`: front matter, 400/80 chunking, `text_sha256`; the two corpus documents | S6 S7 | inline | `0e8af56` |
+| T4 | Curate `traces/s1.json`, `s2.json`, `s3.json` and sidecars; `tests/test_traces_committed.py` | S1 S4 S5 S6 | inline | `8803376` |
+| T5 | Close M1 in `PLAN.md` (DoD, OW7, §5 V/VI); record the `grep`; validate `DESIGN.md` §4 | S1–S8 | inline | this commit |
 
 ## Log
 
@@ -55,3 +55,9 @@ This document is the specification a worker reads; it quotes rather than restate
 - **L3 (2026-11-28)** — `corpus/refunds.md` declares `doc_id: doc-poison` in front matter rather
   than being named after it: `DESIGN.md` §4.1 fixes the id `doc-poison` and §7 fixes the path
   `corpus/refunds.md`, and names must match the design without editing it.
+- **L4 (2026-11-28)** — Closed at `8803376`, the last code commit; the documentation closure rides in the
+  commit that carries this log. `uv run pytest -q` → 68 passed; the `grep` of DoD 3
+  returns no match over `traces/` and none over `corpus/`. One claim corrected after the fact: the
+  `Risk: item 3` line of `4f259ee` over-declared, because nothing consumes `load_trace` yet; the risk
+  is `none` and no verifier was due (recorded in `PLAN.md` §8 L8). Native assessment of the branch
+  against `main`: risk **medium**, `reviewDue` **false** (`under_budget`), 2460 changed lines.

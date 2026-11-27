@@ -26,8 +26,13 @@ src/autopsy/__init__.py     package version; nothing else lives here by accident
 src/autopsy/__main__.py     the whole public surface: python -m autopsy {build,demo,verify}
 src/autopsy/store.py        the only seam to Relate: resolves the CLI, runs it without a shell,
                             owns the error contract (D12)
+src/autopsy/traces.py       the trace_version contract, validated before any builder reads it (M1)
+src/autopsy/sanitize.py     the field-level sanitizer of DESIGN.md §4.5 (M1)
+src/autopsy/corpus.py       front matter, 400/80 chunking and the text_sha256 a trace asserts (M1)
 tests/                      pytest suite, mirroring src/, one behaviour per test
+corpus/                     the demo documents as Markdown; the single home of their text
 traces/                     committed sanitized traces, one per session (M1)
+                            plus traces/<session>/ sidecars for long model output
 queries/                    the three demonstration queries (M3)
 store/autopsy.rl            the committed single-file store (M2) — the deliverable
 pyproject.toml · uv.lock    dependency manifest and lockfile; the lockfile is the environment
