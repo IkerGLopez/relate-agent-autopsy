@@ -1,10 +1,11 @@
-"""The command surface: one working command, two honest stubs.
+"""The command surface: two working commands, one honest stub.
 
 The CLI is what a judge types, so its two promises are pinned here: `build`
 writes the store and prints the counts a reader can check against `relate info`,
 and it fails with code 1 and a nameable reason instead of writing half a store.
-`demo` and `verify` keep exiting 3 until their milestone, because a stub that
-returns 0 would be indistinguishable from success (constitution §VII).
+`demo` reports on the committed store and its own behaviour is pinned in
+`tests/test_report.py`. `verify` keeps exiting 3 until its milestone, because a
+stub that returns 0 would be indistinguishable from success (constitution §VII).
 """
 
 from __future__ import annotations
@@ -58,12 +59,13 @@ def test_a_missing_trace_directory_is_a_failure_and_writes_nothing(
     assert "Nothing was written" in printed
 
 
-def test_demo_and_verify_still_declare_themselves_unimplemented(
+def test_verify_still_declares_itself_unimplemented(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    for command in ("demo", "verify"):
-        assert main([command]) == EXIT_NOT_IMPLEMENTED
-        assert "not implemented yet" in capsys.readouterr().err
+    # `demo` moved out of this test at M4; returning 0 for `verify` before it compares anything
+    # would be indistinguishable from a green check (constitution §VII).
+    assert main(["verify"]) == EXIT_NOT_IMPLEMENTED
+    assert "not implemented yet" in capsys.readouterr().err
 
 
 @needs_relate
