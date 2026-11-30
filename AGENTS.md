@@ -33,6 +33,10 @@ src/autopsy/policies.py     the declared rules, bound to the chunk that states t
 src/autopsy/graph.py        the graph model: labels, edges, provenance rules (M2)
 src/autopsy/embed.py        TF-IDF + seeded SVD, the 128-dim vector space (M2)
 src/autopsy/build.py        DDL, statements and the writer that produces the bundle (M2)
+src/autopsy/report.py       the demo report: the three sections, the fixed Unverified list, the
+                            declared store contract (M4)
+src/autopsy/verify.py       the regeneration check: rebuild into a temp directory, compare
+                            normalized rows against the committed bundle (M4)
 tests/                      pytest suite, mirroring src/, one behaviour per test
 corpus/                     the demo documents as Markdown; the single home of their text
 policies/                   the rules as data, one entry per Policy node (M2)
@@ -61,7 +65,8 @@ uv run python -m autopsy --help
 uv run python -m autopsy build  # traces/ + corpus/ + policies/ -> store/autopsy.rl; prints the counts
 uv run python -m autopsy build --traces traces --corpus corpus \
     --policies policies/policies.json --out store/autopsy.rl   # every path is a flag
-uv run python -m autopsy demo   # stubs until M4: exit 3 and say so
+uv run python -m autopsy demo   # the three report sections, from the committed store; no flags
+uv run python -m autopsy verify # equal or differs against a rebuild of the committed sources
 uv add <package>==<version>     # the only way to add a dependency; never pip install
 ```
 
@@ -106,7 +111,8 @@ none of this is written by hand: everything goes through `autopsy.store`.
 - Errors are typed and named: define the exception, put the offending value in the message, never
   `except Exception: pass`. A missing tool and a rejected statement are different outcomes.
 - No shell anywhere: subprocess calls take an argument list and `shell=False`.
-- Exit codes are meaningful: `0` ok, `1` failure, `2` usage, `3` not implemented yet.
+- Exit codes are meaningful: `0` ok, `1` failure, `2` usage, `3` not implemented yet — no command
+  produces `3` any more, because `build`, `demo` and `verify` are all implemented.
 - Commands say on stdout what they did and on stderr why they failed. A stub never pretends.
 
 ## Environment

@@ -6,9 +6,9 @@ graph. The deliverable is that store, committed to the repository and queryable 
 the agent had in front of it, what it decided, what it did, and which policy — if any — supported
 the decision.
 
-**Status: skeleton.** Only M0 (foundations) is closed. Sections marked *pending* carry no verified
-claim yet, and the three commands are stubs that exit non-zero on purpose. See `PLAN.md` for scope
-and sequencing, `CONSTITUTION.md` for the rules.
+**Status: M4 closed.** M0–M4 are closed, `build`, `demo` and `verify` all work, and sections marked
+*pending* carry no verified claim yet. See `PLAN.md` for scope and sequencing, `CONSTITUTION.md` for
+the rules.
 
 ## Use case
 
@@ -77,13 +77,12 @@ only — `AUTOPSY_PROVIDER`, `AUTOPSY_MODEL`, `AUTOPSY_API_KEY`, `AUTOPSY_MAX_ST
 (`CONSTITUTION.md` §VI); it is not committed yet, and `PLAN.md` §8 L6 records that gap rather than
 hiding it. `AGENTS.md` carries the same table until the file lands.
 
-The three commands exist as stubs at M0. Each prints why it cannot run yet and which milestone
-implements it, and exits `3`:
+The three commands work, and each prints on stdout what it did:
 
 ```bash
-uv run python -m autopsy build    # M2, graph builder
-uv run python -m autopsy demo     # M4, demo and report
-uv run python -m autopsy verify   # M4, regeneration check
+uv run python -m autopsy build    # traces/ + corpus/ + policies/ -> store/autopsy.rl; prints the counts
+uv run python -m autopsy demo     # the three report sections, printed from the committed store
+uv run python -m autopsy verify   # whether the committed store is what the committed sources rebuild
 ```
 
 ## Where the data lives
@@ -92,8 +91,8 @@ uv run python -m autopsy verify   # M4, regeneration check
 | --- | --- | --- |
 | `traces/` | one sanitized JSON trace per session, versioned by `trace_version` | yes (M1) |
 | `corpus/` | the demo documents as Markdown, referenced by `chunk_id` | yes (M1) |
-| `store/autopsy.rl` | the committed single-file store — the deliverable | no (M2) |
-| `queries/` | the three demonstration queries | no (M3) |
+| `store/autopsy.rl` | the committed single-file store — the deliverable | yes (M2) |
+| `queries/` | the three demonstration queries | yes (M3) |
 | `src/autopsy/` | the package: command surface and the Relate seam | yes |
 | `tests/` | the pytest suite | yes |
 | `pyproject.toml` · `uv.lock` | dependency manifest and lockfile; the lockfile is the environment | yes |

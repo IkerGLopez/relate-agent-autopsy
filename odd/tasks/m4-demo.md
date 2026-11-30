@@ -81,9 +81,9 @@ than restates.
 
 | ID | Task | Specs | Commit |
 | --- | --- | --- | --- |
-| T1 | `autopsy.report`: the demo inputs table, the renderer, the declared store contract, the fixed `Unverified` list, the provenance header; `demo` wired in `__main__`; `tests/test_report.py` | S1, S4–S6, S9–S11 | `feat(report)` commit |
-| T2 | `verify`: temporary rebuild, normalized comparison against the committed bundle, exit codes; `tests/test_verify.py` closes the §4(d) regeneration block | S2, S3, S7, S11 | `feat(verify)` commit |
-| T3 | `DESIGN.md` §7 errata (the Q1 sample and the `26` node count), `README.md`'s command lines, `PLAN.md` M4 close with its evidence | S4–S6 | `docs(plan)` commit |
+| T1 | `autopsy.report`: the demo inputs table, the renderer, the declared store contract, the fixed `Unverified` list, the provenance header; `demo` wired in `__main__`; `tests/test_report.py` | S1, S4–S6, S9–S11 | `e11df63` |
+| T2 | `verify`: temporary rebuild, normalized comparison against the committed bundle, exit codes; `tests/test_verify.py` closes the §4(d) regeneration block | S2, S3, S7, S11 | `cab9141` |
+| T3 | `DESIGN.md` §7 errata (the Q1 sample and the `26` node count), `README.md`'s command lines, `PLAN.md` M4 close with its evidence | S4–S6 | the docs commit that carries this line |
 
 ## Log
 
@@ -116,3 +116,13 @@ than restates.
 - **L7** — Scope correction after L6: the T2 test that compares aggregates calls `verify_bundle()`
   with no arguments under `monkeypatch.chdir(ROOT)`, which is what the CLI does, instead of
   injecting absolute paths that no command would use.
+- **L8** — Close (2026-12-01). T1 is `e11df63` and T2 is `cab9141`, both on `feat/m4-demo`; the
+  suite was green at 180 passed before this documentation commit, and the demo and `verify` answers
+  are recorded in `PLAN.md` §3 M4 and `DESIGN.md` §7.1. T3 corrected `DESIGN.md` §7's sample where
+  it disagreed with the committed bundle — exactly the three errata of the brief: the header's node
+  count (26 → 27), the Query 1 table (the sample's `hop`/`node`/`label`/`evidence` cannot come from
+  `q1b_chain`'s projection, so Query 1 prints Q1A and Q1B), and the Query 3 rows, now marked
+  illustrative with the observed `{d3}` row in their place and a reading line that matches it. §7.1
+  accepts §7 in the house pattern of §1.4.1 and §3.1 and names what §7 still does not establish: the
+  illustrative Query 3 rows. `PLAN.md` §3 M4 closed, §4 closed OW10 and opened OW20, §5 moved `IV`
+  to `implemented at M4`, and §8 got L11. Nothing pushed, and no CI run was made for this branch.
