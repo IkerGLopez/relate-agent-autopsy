@@ -7,6 +7,9 @@ rules decide the shape of the code:
 - **The statement is loaded, never copied.** Each block names a file in `queries/` and the text it
   prints is the text that ran, so the report, the catalogue and the tests cannot drift into three
   copies of the same Cypher (`DESIGN.md` §7, constitution §I).
+- **The pinned engine reaches every read.** `render_report(binary=…)` forwards it to the header
+  *and* to each statement: a report whose rows came from the default binary while its header named
+  another would describe a store it did not read (review findings R1/R2/R3/R4 of the second pass).
 - **One table of demo inputs, shared with `verify`.** `SECTIONS` carries the statements, their
   parameters and their columns; `autopsy.verify` reuses it to compare a rebuild with the bundle.
   Two lists of "what the demo asks" would be two things to keep in step, and the second one always
@@ -461,7 +464,9 @@ def render_report(
     rows: dict[str, list[dict[str, Any]]] = {}
     for section in SECTIONS:
         for block in section.blocks:
-            rows[block.name] = queries.run(block.name, path, dict(block.params))
+            rows[block.name] = queries.run(
+                block.name, path, dict(block.params), binary=binary
+            )
     parts = [render_header(path, traces=traces, binary=binary)]
     for section in SECTIONS:
         parts.append(render_section(section, rows))
@@ -483,5 +488,9 @@ def emit(text: str, stream: TextIO | None = None) -> None:
     try:
         target.write(text if text.endswith("\n") else text + "\n")
         target.flush()
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
+        # `UnicodeError` is not an `OSError`: a stream whose encoding cannot carry the report's
+        # arrows and em dashes raises from inside `write`, and it is the same failure — the report
+        # was produced and could not be delivered. Letting it through would print a traceback
+        # instead of the third message §7 declares (review finding R4-002).
         raise WriteFailure(f"could not write the report: {error}") from error

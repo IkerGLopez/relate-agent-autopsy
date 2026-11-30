@@ -301,6 +301,47 @@ def test_a_store_that_is_not_a_bundle_is_a_version_mismatch(tmp_path: Path) -> N
     assert report.EXPECTED_LAYOUT in message
 
 
+def test_the_pinned_binary_reaches_the_statements_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # R1/R2/R3/R4 of the second review pass: `render_report(binary=…)` reached the header and not
+    # the four tables, so a caller pinning an engine got rows from the default one under a header
+    # claiming the pinned one. The statement seam is replaced here so the forwarding is what the
+    # test observes; the provenance seam and the version line are stubbed for the same reason.
+    recorded: list[object] = []
+
+    def record(name: str, store: object, params: object = None, **kwargs: object):
+        recorded.append(kwargs.get("binary"))
+        return []
+
+    monkeypatch.setattr(report.queries, "run", record)
+    monkeypatch.setattr(report, "provenance", lambda *a, **k: {"nodes": 0, "relationships": 0})
+    monkeypatch.setattr(report, "relate_version", lambda *a, **k: "v1.3.0")
+
+    rendered = report.render_report(store=COMMITTED_STORE, binary="pinned-relate")
+
+    assert rendered.startswith("# Agent Autopsy — demo report")
+    assert len(recorded) == sum(len(section.blocks) for section in report.SECTIONS)
+    assert all(binary == "pinned-relate" for binary in recorded), recorded
+
+
+def test_a_stream_that_cannot_encode_the_report_is_a_write_failure() -> None:
+    # R4-002: the report carries `→`, `—` and `·`, and `UnicodeEncodeError` is a `ValueError`, not
+    # an `OSError`. A redirected stdout under an ASCII encoding therefore escaped `emit` and killed
+    # the command with a traceback instead of the third message §7 declares.
+    class _AsciiStream:
+        def write(self, text: str) -> int:
+            raise UnicodeEncodeError("ascii", text, 0, 1, "ordinal not in range(128)")
+
+        def flush(self) -> None:
+            pass
+
+    with pytest.raises(report.WriteFailure) as raised:
+        report.emit("# report — →\n", _AsciiStream())
+
+    assert str(raised.value).startswith("could not write the report")
+
+
 def test_a_failed_write_is_its_own_message() -> None:
     # The third distinct failure: the report was produced and could not be delivered. Folding it
     # into "missing store" would send a reader looking for a file that is right there.
