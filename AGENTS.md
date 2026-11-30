@@ -29,8 +29,10 @@ src/autopsy/store.py        the only seam to Relate: resolves the CLI, runs it w
 src/autopsy/traces.py       the trace_version contract, validated before any builder reads it (M1)
 src/autopsy/sanitize.py     the field-level sanitizer of DESIGN.md §4.5 (M1)
 src/autopsy/corpus.py       front matter, 400/80 chunking and the text_sha256 a trace asserts (M1)
+src/autopsy/policies.py     the declared rules, bound to the chunk that states them (M2)
 tests/                      pytest suite, mirroring src/, one behaviour per test
 corpus/                     the demo documents as Markdown; the single home of their text
+policies/                   the rules as data, one entry per Policy node (M2)
 traces/                     committed sanitized traces, one per session (M1)
                             plus traces/<session>/ sidecars for long model output
 queries/                    the three demonstration queries (M3)
