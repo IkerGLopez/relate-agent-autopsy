@@ -1,0 +1,276 @@
+"""The writer: the statements it emits, and the store it leaves behind.
+
+Two layers, split exactly where the binary is. The pure tests pin the shapes
+that can corrupt a store silently — which label and identity a statement keys
+on, what an edge does when its endpoint is missing, how text is quoted — and
+they run on the machine with no `relate` binary, which is what CI is
+(`AGENTS.md` "Tests"). The integration tests run a real build from the committed
+traces, corpus and policies into `tmp_path`, and skip when the binary is absent.
+
+The build is also the place where a silently skipped `MATCH` becomes a failure,
+so the guard is pinned by a test that plants exactly that: an edge whose target
+node is never written.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from autopsy.build import DDL, BuildError, build_store, statements, write
+from autopsy.graph import IDENTITIES, Edge, Graph, Node
+from autopsy.store import RelateNotFound, counts, info, locate_binary
+
+ROOT = Path(__file__).resolve().parents[1]
+TRACES_DIR = ROOT / "traces"
+CORPUS_DIR = ROOT / "corpus"
+POLICIES_PATH = ROOT / "policies" / "policies.json"
+
+
+def _graph() -> Graph:
+    """One session that read one chunk: the smallest graph with a real edge."""
+    return Graph(
+        nodes=(
+            Node(
+                "Session",
+                "s1",
+                {"session_id": "s1", "title": "Refund approvals", "step_count": 7},
+            ),
+            Node(
+                "Chunk",
+                "doc-a#0",
+                {"chunk_id": "doc-a#0", "doc_id": "doc-a", "ordinal": 0},
+            ),
+        ),
+        edges=(Edge("READ", ("Session", "s1"), ("Chunk", "doc-a#0"), {"ordinal": 0}),),
+    )
+
+
+def _rendered(graph: Graph) -> tuple[str, ...]:
+    """Everything after the DDL, so a test reads only the statements it pinned."""
+    return statements(graph)[len(DDL) :]
+
+
+# -- the DDL ---------------------------------------------------------------
+
+
+def test_the_ddl_is_the_twelve_verified_statements() -> None:
+    assert len(DDL) == 12
+    assert sum(statement.startswith("CREATE CONSTRAINT") for statement in DDL) == 10
+    assert sum(statement.startswith("CREATE INDEX") for statement in DDL) == 1
+    assert sum(statement.startswith("CREATE VECTOR INDEX") for statement in DDL) == 1
+    assert all("IF NOT EXISTS" in statement for statement in DDL)
+    # A DDL statement without its guard would fail on the second build.
+    assert all(statement.isascii() for statement in DDL)
+
+    vector_index = next(statement for statement in DDL if "VECTOR INDEX" in statement)
+    assert "ON (c.embedding)" in vector_index
+    assert "WITH [c.doc_id]" in vector_index
+    assert "`vector.dimensions`: 128" in vector_index
+    assert "`vector.similarity_function`: 'cosine'" in vector_index
+
+
+def test_every_identity_key_has_exactly_one_uniqueness_constraint() -> None:
+    for label, identity in IDENTITIES.items():
+        matching = [
+            statement
+            for statement in DDL
+            if f":{label})" in statement and "CONSTRAINT" in statement
+        ]
+        assert len(matching) == 1, label
+        assert f".{identity}" in matching[0]
+        assert "IS UNIQUE" in matching[0]
+    assert len(IDENTITIES) == 10
+
+
+# -- node statements -------------------------------------------------------
+
+
+def test_statements_are_the_ddl_then_one_per_node_then_one_per_edge() -> None:
+    graph = _graph()
+    rendered = statements(graph)
+    assert rendered[: len(DDL)] == DDL
+    assert len(rendered) == len(DDL) + len(graph.nodes) + len(graph.edges)
+    assert rendered[len(DDL)].startswith("MERGE (n:Session")
+    assert rendered[len(DDL) + 1].startswith("MERGE (n:Chunk")
+    assert rendered[-1].startswith('MATCH (a:Session {session_id: "s1"})')
+
+
+def test_a_node_is_keyed_by_its_identity_and_sets_the_rest_on_create() -> None:
+    node = Node(
+        "Effect",
+        "e1",
+        {
+            "effect_id": "e1",
+            "kind": "refund",
+            "amount": 1200,
+            "irreversible": False,
+            "embedding": [0.5, 0.25],
+        },
+    )
+    [statement] = _rendered(Graph((node,), ()))
+    assert statement.startswith('MERGE (n:Effect {effect_id: "e1"}) ON CREATE SET ')
+    # The identity is the key of the MERGE, never assigned a second time.
+    assert "n.effect_id" not in statement
+    assert "n.amount = 1200" in statement
+    assert "n.irreversible = false" in statement
+    assert "n.embedding = [0.5, 0.25]" in statement
+    assert "null" not in statement
+
+
+def test_a_node_with_only_its_identity_needs_no_set_clause() -> None:
+    [statement] = _rendered(Graph((Node("Session", "s1", {"session_id": "s1"}),), ()))
+    assert statement == 'MERGE (n:Session {session_id: "s1"})'
+
+
+# -- edge statements -------------------------------------------------------
+
+
+def test_an_edge_matches_both_endpoints_by_label_and_identity() -> None:
+    edge = Edge(
+        "INFLUENCED",
+        ("Chunk", "doc-a#0"),
+        ("Decision", "d1"),
+        {"session_id": "s1", "witness": "context"},
+    )
+    [statement] = _rendered(Graph((), (edge,)))
+    assert statement.startswith(
+        'MATCH (a:Chunk {chunk_id: "doc-a#0"}),'
+        ' (b:Decision {decision_id: "d1"})'
+        " MERGE (a)-[r:INFLUENCED]->(b) ON CREATE SET "
+    )
+    # Sorted, so the same edge is always the same bytes.
+    assert statement.endswith('r.session_id = "s1", r.witness = "context"')
+    # No endpoint is ever created: that form invents label-less nodes.
+    assert "CREATE (" not in statement
+
+
+def test_an_edge_without_properties_is_a_match_and_a_merge() -> None:
+    [statement] = _rendered(Graph((), (Edge("PURSUES", ("Session", "s1"), ("Task", "t1"), {}),)))
+    assert statement == (
+        'MATCH (a:Session {session_id: "s1"}), (b:Task {task_id: "t1"})'
+        " MERGE (a)-[r:PURSUES]->(b)"
+    )
+
+
+# -- values ----------------------------------------------------------------
+
+
+def test_text_with_a_quote_a_newline_and_a_backslash_survives_quoting() -> None:
+    body = 'He said "no" then\nleft a \\ backslash and a tab\there'
+    node = Node("Chunk", "doc-a#0", {"chunk_id": "doc-a#0", "text": body})
+    [statement] = _rendered(Graph((node,), ()))
+    assert json.dumps(body) in statement
+    assert '\\"' in statement
+    assert "\\n" in statement
+    assert "\\\\" in statement
+    # The statement still ends where it should: the quoted text cannot close it.
+    assert statement.count("'") == 0
+    assert statement.endswith('n.text = ' + json.dumps(body))
+
+
+def test_the_same_graph_renders_the_same_statements() -> None:
+    first = Graph(
+        (
+            Node("Session", "s1", {"session_id": "s1", "title": "A", "model": "replay:x"}),
+        ),
+        (),
+    )
+    reordered = Graph(
+        (
+            Node("Session", "s1", {"model": "replay:x", "title": "A", "session_id": "s1"}),
+        ),
+        (),
+    )
+    assert statements(first) == statements(reordered)
+    assert statements(_graph()) == statements(_graph())
+
+
+def test_a_null_property_is_refused_by_name() -> None:
+    node = Node("Effect", "e1", {"effect_id": "e1", "kind": "refund", "amount": None})
+    with pytest.raises(BuildError) as refused:
+        statements(Graph((node,), ()))
+    message = str(refused.value)
+    assert "Effect" in message
+    assert "e1" in message
+    assert "amount" in message
+    assert "null" in message
+
+
+def test_the_writer_refuses_a_label_or_a_direction_it_cannot_address() -> None:
+    with pytest.raises(BuildError) as unknown_label:
+        statements(Graph((Node("Ghost", "g1", {"ghost_id": "g1"}),), ()))
+    assert "Ghost" in str(unknown_label.value)
+
+    reversed_edge = Edge("READ", ("Chunk", "doc-a#0"), ("Session", "s1"), {})
+    with pytest.raises(BuildError) as direction:
+        statements(Graph((), (reversed_edge,)))
+    assert "READ" in str(direction.value)
+    assert "Session -> Chunk" in str(direction.value)
+
+
+# -- a real store ----------------------------------------------------------
+
+
+def _require_binary() -> None:
+    """Skip when the CLI is absent: the suite has to pass without it."""
+    try:
+        locate_binary()
+    except RelateNotFound as missing:
+        pytest.skip(str(missing))
+
+
+def test_a_build_writes_a_bundle_whose_counts_match_the_graph(tmp_path: Path) -> None:
+    _require_binary()
+    out = tmp_path / "store" / "autopsy.rl"
+
+    graph = build_store(TRACES_DIR, CORPUS_DIR, POLICIES_PATH, out)
+
+    assert out.is_file()
+    assert info(out)["layout"] == "bundle"
+    assert counts(out) == {
+        "nodes": len(graph.nodes),
+        "relationships": len(graph.edges),
+    }
+    assert graph.counts() == {
+        "nodes": counts(out)["nodes"],
+        "edges": counts(out)["relationships"],
+    }
+
+
+def test_rebuilding_replaces_the_previous_bundle(tmp_path: Path) -> None:
+    _require_binary()
+    out = tmp_path / "autopsy.rl"
+
+    first = build_store(TRACES_DIR, CORPUS_DIR, POLICIES_PATH, out)
+    second = build_store(TRACES_DIR, CORPUS_DIR, POLICIES_PATH, out)
+
+    assert first.counts() == second.counts()
+    assert counts(out) == {
+        "nodes": len(second.nodes),
+        "relationships": len(second.edges),
+    }
+
+
+def test_the_counts_guard_refuses_an_edge_whose_endpoint_was_never_written(
+    tmp_path: Path,
+) -> None:
+    _require_binary()
+    out = tmp_path / "autopsy.rl"
+    graph = Graph(
+        nodes=(Node("Chunk", "doc-a#0", {"chunk_id": "doc-a#0", "doc_id": "doc-a"}),),
+        edges=(Edge("PART_OF", ("Chunk", "doc-a#0"), ("Document", "sha256:missing"), {}),),
+    )
+
+    with pytest.raises(BuildError) as refused:
+        write(graph, out)
+
+    message = str(refused.value)
+    # One node, zero relationships: the MATCH wrote nothing and exited 0.
+    assert "1 nodes and 0 relationships" in message
+    assert "1 nodes and 1 relationships" in message
+    assert "MATCH" in message
+    # Nothing was cloned, so a failed build never leaves a bundle behind.
+    assert not out.exists()

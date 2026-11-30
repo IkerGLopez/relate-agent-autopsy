@@ -192,6 +192,75 @@ def info(store: str | os.PathLike[str], *, binary: str | os.PathLike[str] | None
     return parsed
 
 
+def execute(
+    store: str | os.PathLike[str],
+    cypher: str,
+    *,
+    binary: str | os.PathLike[str] | None = None,
+) -> RelateOutput:
+    """Run one write statement against one store, in safe mode.
+
+    One statement per invocation is the atomicity unit `DESIGN.md` §1.1 relies
+    on: a rejected statement leaves no rows and the build stops at a known
+    index. ``--safe`` is what makes a generated script unable to create a
+    label-less node, and ``--max-rows 0`` keeps the CLI from truncating this
+    process' output the way it truncates a detected agent harness (§0.2).
+
+    A store path that does not exist yet is left alone: Relate creates it, and
+    pre-creating it is a storage error (§0.2), so this function never makes
+    the directory.
+    """
+    return run(
+        ["-d", str(store), "--safe", "--max-rows", "0", "-c", cypher],
+        binary=binary,
+    )
+
+
+def clone(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+    *,
+    binary: str | os.PathLike[str] | None = None,
+) -> Path:
+    """Bundle an existing store directory into a single ``.rl`` file.
+
+    ``source`` must already exist: ``clone`` copies a database, it does not
+    create one from an empty directory. ``destination`` must **not** exist —
+    verified: cloning over a file exits 1 with *clone destination already
+    exists* — so a caller that wants to replace a bundle removes it first and
+    owns that decision.
+    """
+    run(["clone", str(source), str(destination)], binary=binary)
+    return Path(destination)
+
+
+def counts(
+    store: str | os.PathLike[str],
+    *,
+    binary: str | os.PathLike[str] | None = None,
+) -> dict[str, int]:
+    """Node and relationship counts of one store, from ``info --json``.
+
+    The two numbers are read here rather than counted in Cypher because
+    ``info`` answers them without opening the store and without a row cap, and
+    because a builder's guard has to compare a store with a graph, not with a
+    query's projection. A missing field is an error: a guard that silently
+    compared ``None`` would pass every time.
+    """
+    reported = info(store, binary=binary)
+    counted: dict[str, int] = {}
+    for field, name in (("node_count", "nodes"), ("rel_count", "relationships")):
+        value = reported.get(field)
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise RelateError(
+                f"`relate info` reported no integer {field!r}: {str(reported)[:200]}",
+                argv=("info", "-d", str(store), "--json"),
+                stdout=str(reported),
+            )
+        counted[name] = value
+    return counted
+
+
 def query(
     store: str | os.PathLike[str],
     cypher: str,
