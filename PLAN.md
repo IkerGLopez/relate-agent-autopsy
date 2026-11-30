@@ -309,6 +309,12 @@ the window still has 2 full days**. Stretch items are taken in cut order (see §
 must finish inside the window or be reverted before the freeze. Also the window where the human pushes
 and the first GitHub Actions run is observed.
 
+One **maintenance** item is booked here rather than taken earlier, because it is a delivery change and
+not a milestone deliverable (R11, OW18): `actions/checkout@v4` and `astral-sh/setup-uv@v5` still target
+the Node 20 runtime, which GitHub is currently forcing onto Node 24 and will eventually drop. Its DoD,
+written before it starts: the workflow still parses, a push to `main` produces a green run with the
+annotation gone, and no other step of `.github/workflows/tests.yml` changes in the same commit.
+
 **Definition of done:** either every previous milestone's DoD re-verified with no open defect, or the
 slippage is fixed and re-verified. Stretch items carry their own DoD written before they start; without
 one they do not start.
@@ -366,6 +372,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW15 | Devpost submission | pending | human | Target Fri 11 Dec 12:00 CET. |
 | OW16 | Stretch: viewer | pending | agent | Only inside M6 with a cleared window. |
 | OW17 | Stretch: live path | pending | agent | Same rule; cut before the viewer only if secrets risk outweighs the value. |
+| OW18 | Bump the CI actions off the deprecated Node 20 runtime | pending | agent | Maintenance booked into M6 (§3 M6, R11). Observed as an annotation on run `46440482014`, not a failure: the workflow is green today and will break when GitHub removes the runtime. |
 
 ---
 
@@ -400,6 +407,7 @@ Nothing below is currently `implemented`: no store exists yet.
 | R8 | The deadline compresses: the last day ends at 03:00 CET, and a late defect lands with no buffer. | Freeze Thu 10 Dec 18:00, submit Fri 11 Dec 12:00, keep 15 hours. | Any milestone finishing later than its window's last day → apply the cut list (§3.1) immediately, not at the end. |
 | R9 | The demo is declared done while the store does not regenerate from the committed traces (a hand-built store). | `autopsy verify` is part of the §4 suite and runs on the exact submitted commit. | `verify` reports a difference at freeze → the store is rebuilt from traces or the gap is declared. |
 | R10 | The trace format drifts while traces are already curated, forcing rework. | The format lands in `DESIGN.md` **before** M1 writes traces; format changes are a `trace_version` bump. | A schema change after a trace is committed without a version bump. |
+| R11 | The CI workflow breaks on a runtime GitHub retires rather than on a change of ours: `actions/checkout@v4` and `astral-sh/setup-uv@v5` still target Node 20 and are being forced onto Node 24 today. | Booked as OW18 in M6 (§3 M6) with its DoD written first; CI stays evidence, never a gate (R5). | A warning that becomes a failure, or a red run whose log names a retired runtime. |
 
 ---
 
