@@ -52,8 +52,15 @@ def run(
     name: str,
     store: str | Path,
     params: Mapping[str, Any] | None = None,
+    *,
+    binary: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Execute one committed statement against ``store`` and return its rows."""
+    """Execute one committed statement against ``store`` and return its rows.
+
+    ``binary`` is forwarded to the seam so a caller that pinned one engine uses it here too: a
+    check that reads the store through the default binary while reporting on a pinned one is
+    checking something other than what it says (review finding R4-BINARY-IGNORED).
+    """
     statement = load(name)
     given = dict(params or {})
     required = REQUIRED_PARAMS[name]
@@ -63,7 +70,7 @@ def run(
     unexpected = sorted(set(given) - set(required))
     if unexpected:
         raise QueryError(f"{name}: takes no parameter(s) {', '.join(unexpected)}")
-    return query(store, statement, params=given)
+    return query(store, statement, params=given, binary=binary)
 
 
 def evidence(store: str | Path, decision_id: str) -> list[dict[str, Any]]:

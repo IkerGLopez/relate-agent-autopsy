@@ -1,10 +1,11 @@
-"""The command surface: one working command, two honest stubs.
+"""The command surface: three working commands.
 
 The CLI is what a judge types, so its two promises are pinned here: `build`
 writes the store and prints the counts a reader can check against `relate info`,
 and it fails with code 1 and a nameable reason instead of writing half a store.
-`demo` and `verify` keep exiting 3 until their milestone, because a stub that
-returns 0 would be indistinguishable from success (constitution §VII).
+The behaviour of `demo` and `verify` is pinned where their rules live
+(`tests/test_report.py`, `tests/test_verify.py`); this module only checks that
+the surface is complete and announces itself honestly.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from autopsy.__main__ import EXIT_NOT_IMPLEMENTED, main
+from autopsy.__main__ import main
 from autopsy.store import RelateNotFound, locate_binary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,18 @@ def _relate_available() -> bool:
 needs_relate = pytest.mark.skipif(
     not _relate_available(), reason="the relate binary is not available here"
 )
+
+
+def test_help_names_every_command(capsys: pytest.CaptureFixture[str]) -> None:
+    # Three commands, all implemented as of M4; M5 quotes these names in the README.
+    with pytest.raises(SystemExit) as raised:
+        main(["--help"])
+
+    assert raised.value.code == 0
+    printed = capsys.readouterr().out
+    for command in ("build", "demo", "verify"):
+        assert command in printed
+    assert "not implemented" not in printed
 
 
 def test_help_names_every_build_option(capsys: pytest.CaptureFixture[str]) -> None:
@@ -56,14 +69,6 @@ def test_a_missing_trace_directory_is_a_failure_and_writes_nothing(
     printed = capsys.readouterr().err
     assert "absent" in printed
     assert "Nothing was written" in printed
-
-
-def test_demo_and_verify_still_declare_themselves_unimplemented(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    for command in ("demo", "verify"):
-        assert main([command]) == EXIT_NOT_IMPLEMENTED
-        assert "not implemented yet" in capsys.readouterr().err
 
 
 @needs_relate

@@ -2,12 +2,13 @@
 
 Three commands are the whole public surface (PLAN §2): ``build`` (traces ->
 store), ``demo`` (run the three queries and print the report), ``verify``
-(rebuild into a temporary store and compare normalized query results).
+(rebuild into a temporary store and compare normalized query results). All three
+work as of M4.
 
-``build`` works as of M2. The other two are still stubs, and a stub here is not a
-placeholder that pretends: each one prints why it cannot run yet, names the
-milestone that implements it, and exits with a non-zero code, so no caller,
-script or judge can mistake "nothing happened" for success (constitution §VII).
+Two promises hold for every command: what it did is printed on stdout, why it
+failed on stderr, and no command returns 0 for work it did not do (constitution
+§VII). ``verify`` in particular exits 1 when it finds a difference: a check that
+answered 0 with a differing stderr would be read as a pass by every script.
 """
 
 from __future__ import annotations
@@ -20,17 +21,17 @@ from autopsy.build import BuildError, build_store
 from autopsy.corpus import CorpusError
 from autopsy.graph import GraphError
 from autopsy.policies import PolicyError
+from autopsy.queries import QueryError
+from autopsy.report import ReportError, emit, render_report
 from autopsy.store import RelateError, RelateNotFound
 from autopsy.traces import TraceError
+from autopsy.verify import summary as verify_summary
+from autopsy.verify import verify_bundle
 
 PROGRAM = "python -m autopsy"
 
-# Distinct from 1 (a real failure) and from 2 (argparse usage error): "this
-# command exists, it is simply not built yet".
-EXIT_NOT_IMPLEMENTED = 3
+# Distinct from 1 (a real failure) and from 2 (argparse usage error).
 EXIT_FAILURE = 1
-
-_NOT_IMPLEMENTED_HELP = " (not implemented yet: exits %d)" % EXIT_NOT_IMPLEMENTED
 
 #: Every failure the build can raise on purpose, so one handler can report them
 #: on stderr and still exit 1: a rejected trace, a rejected corpus, a rejected
@@ -46,11 +47,14 @@ _BUILD_FAILURES = (
 )
 
 
-def _pending(command: str, milestone: str, detail: str) -> int:
-    """Report a stub honestly and return its exit code."""
-    print(f"{PROGRAM} {command}: not implemented yet ({milestone}).", file=sys.stderr)
-    print(detail, file=sys.stderr)
-    return EXIT_NOT_IMPLEMENTED
+#: Every failure the report can raise on purpose. The three §7 modes (missing bundle, a store that
+#: is not a bundle of the declared format, a failed write) all answer `ReportError`; the statement
+#: and CLI failures underneath it keep their own names, so the message says which one happened.
+_REPORT_FAILURES = (ReportError, QueryError, RelateNotFound, RelateError)
+
+#: Everything `verify` can fail on: the build failures above, plus the report contract it reads the
+#: committed bundle through (missing bundle, wrong layout or format) and the statements themselves.
+_VERIFY_FAILURES = (*_BUILD_FAILURES, ReportError, QueryError)
 
 
 def build(args: argparse.Namespace) -> int:
@@ -64,22 +68,31 @@ def build(args: argparse.Namespace) -> int:
     print(f"{args.out}: {graph.summary()}")
     return 0
 
-def demo(_: argparse.Namespace) -> int:
+
+def demo(args: argparse.Namespace) -> int:
     """Run the three demonstration queries and print the Markdown report."""
-    return _pending(
-        "demo",
-        "M4, demo command and report",
-        "Nothing was queried: it needs the committed store and the three queries (M2, M3).",
-    )
+    try:
+        emit(render_report())
+    except _REPORT_FAILURES as error:
+        print(f"{PROGRAM} demo: {error}", file=sys.stderr)
+        print(
+            "Nothing was reported: the report describes the store it was refused.",
+            file=sys.stderr,
+        )
+        return EXIT_FAILURE
+    return 0
 
 
-def verify(_: argparse.Namespace) -> int:
+def verify(args: argparse.Namespace) -> int:
     """Rebuild into a temporary store and compare normalized query results."""
-    return _pending(
-        "verify",
-        "M4, regeneration check",
-        "Nothing was compared: it needs build, the three queries and the committed store.",
-    )
+    try:
+        result = verify_bundle()
+    except _VERIFY_FAILURES as error:
+        print(f"{PROGRAM} verify: {error}", file=sys.stderr)
+        print("Nothing was compared: the check stopped before it answered.", file=sys.stderr)
+        return EXIT_FAILURE
+    print(verify_summary(result), file=sys.stdout if result.equal else sys.stderr)
+    return 0 if result.equal else EXIT_FAILURE
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -119,13 +132,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build_parser_.set_defaults(handler=build)
 
-    for name, handler, help_text in (
-        ("demo", demo, "run the three demonstration queries and print the report"),
-        ("verify", verify, "rebuild and compare against the committed store"),
-    ):
-        subparser = subcommands.add_parser(name, help=help_text + _NOT_IMPLEMENTED_HELP)
-        subparser.set_defaults(handler=handler)
+    run_demo = subcommands.add_parser(
+        "demo", help="run the three demonstration queries and print the report"
+    )
+    run_demo.set_defaults(handler=demo)
 
+    run_verify = subcommands.add_parser(
+        "verify", help="rebuild and compare against the committed store"
+    )
+    run_verify.set_defaults(handler=verify)
     return parser
 
 
