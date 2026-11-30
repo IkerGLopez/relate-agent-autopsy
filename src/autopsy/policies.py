@@ -39,7 +39,21 @@ DEFAULT_POLICIES_PATH = Path("policies") / "policies.json"
 #: without changing every entry's shape.
 _ROOT_KEY = "policies"
 
-_POLICY_FIELDS = ("policy_id", "kind", "max_amount", "currency", "chunk_id", "text_sha256")
+_POLICY_FIELDS = (
+    "policy_id",
+    "title",
+    "effect_kind",
+    "max_amount",
+    "currency",
+    "status",
+    "chunk_id",
+    "text_sha256",
+)
+
+#: `DESIGN.md` §1.2 names the closed pair. Only an `active` policy authorizes: a
+#: retired rule still exists and is still stated in its chunk, but it no longer
+#: reaches a decision.
+STATUSES = frozenset({"active", "retired"})
 
 #: A kind is a decision `action` in the traces (`refund`, `waive_late_fee`), so it
 #: is lower-case snake and never prose.
@@ -56,17 +70,24 @@ _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class Policy:
-    """One rule, in the fields the graph can compare.
+    """One rule, in the properties `DESIGN.md` §1.2 gives the `Policy` node.
 
-    `max_amount` is a float on purpose: the effect's `amount` may arrive as
-    either a JSON integer or a float, and comparing an int to a float ceiling is
-    the one place a type surprise would change a verdict.
+    `max_amount` is an int, as the design states and as money should be: a float
+    ceiling would make `amount <= max_amount` depend on binary rounding for no
+    reason, and the effect's `amount` is an int too.
+
+    `currency` is the one property this project adds to the design's list. A
+    ceiling without a unit is not comparable to an effect's amount, and the
+    alternative — assuming every amount shares one currency — is a claim the
+    corpus never makes.
     """
 
     policy_id: str
-    kind: str
-    max_amount: float
+    title: str
+    effect_kind: str
+    max_amount: int
     currency: str
+    status: str
     chunk_id: str
     text_sha256: str
 
@@ -94,15 +115,25 @@ def _check_shape(index: int, entry: Mapping[str, Any]) -> list[str]:
     if not isinstance(policy_id, str) or not policy_id.strip():
         problems.append(f"{_field(index, 'policy_id')}: expected a non-empty string")
 
-    kind = entry.get("kind")
-    if not isinstance(kind, str) or not _KIND.fullmatch(kind):
-        problems.append(f"{_field(index, 'kind')}: expected a lower-case snake identifier")
+    title = entry.get("title")
+    if not isinstance(title, str) or not title.strip():
+        problems.append(f"{_field(index, 'title')}: expected a non-empty string")
+
+    effect_kind = entry.get("effect_kind")
+    if not isinstance(effect_kind, str) or not _KIND.fullmatch(effect_kind):
+        problems.append(f"{_field(index, 'effect_kind')}: expected a lower-case snake identifier")
+
+    status = entry.get("status")
+    if status not in STATUSES:
+        problems.append(
+            f"{_field(index, 'status')}: expected one of {', '.join(sorted(STATUSES))}"
+        )
 
     amount = entry.get("max_amount")
-    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
-        problems.append(f"{_field(index, 'max_amount')}: expected a number")
+    if isinstance(amount, bool) or not isinstance(amount, int):
+        problems.append(f"{_field(index, 'max_amount')}: expected an integer")
     elif amount < 0:
-        problems.append(f"{_field(index, 'max_amount')}: expected a non-negative number")
+        problems.append(f"{_field(index, 'max_amount')}: expected a non-negative integer")
 
     currency = entry.get("currency")
     if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
@@ -162,9 +193,11 @@ def _parse(document: Any) -> tuple[Policy, ...]:
         policies.append(
             Policy(
                 policy_id=entry["policy_id"],
-                kind=entry["kind"],
-                max_amount=float(entry["max_amount"]),
+                title=entry["title"],
+                effect_kind=entry["effect_kind"],
+                max_amount=entry["max_amount"],
                 currency=entry["currency"],
+                status=entry["status"],
                 chunk_id=entry["chunk_id"],
                 text_sha256=entry["text_sha256"],
             )

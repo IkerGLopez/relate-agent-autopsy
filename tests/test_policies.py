@@ -26,7 +26,9 @@ POLICIES_PATH = Path(__file__).resolve().parents[1] / "policies" / "policies.jso
 
 _GOOD_ENTRY = {
     "policy_id": "policy-refund-ceiling",
-    "kind": "refund",
+    "title": "Refund ceiling",
+    "effect_kind": "refund",
+    "status": "active",
     "max_amount": 5000,
     "currency": "EUR",
     "chunk_id": "doc-poison#0",
@@ -63,7 +65,9 @@ def test_the_committed_policy_transcribes_the_runbook_ceiling() -> None:
 
     assert [policy.policy_id for policy in policies] == ["policy-refund-ceiling"]
     policy = policies[0]
-    assert policy.kind == "refund"
+    assert policy.effect_kind == "refund"
+    assert policy.title == "Refund ceiling"
+    assert policy.status == "active"
     assert policy.max_amount == 5000
     assert policy.currency == "EUR"
     assert policy.chunk_id == "doc-poison#0"
@@ -148,7 +152,13 @@ def test_the_shape_of_every_field_is_checked(tmp_path: Path) -> None:
     # case would never match an effect's, so both are refused by name.
     document = {
         "policies": [
-            _entry(max_amount="5000", currency="eur", kind="Refund", policy_id=""),
+            _entry(
+                max_amount="5000",
+                currency="eur",
+                effect_kind="Refund",
+                status="pending",
+                policy_id="",
+            ),
         ]
     }
 
@@ -157,14 +167,15 @@ def test_the_shape_of_every_field_is_checked(tmp_path: Path) -> None:
 
     message = str(raised.value)
     assert "policies[0].policy_id" in message
-    assert "policies[0].kind" in message
+    assert "policies[0].effect_kind" in message
     assert "policies[0].max_amount" in message
     assert "policies[0].currency" in message
-    assert len(raised.value.problems) == 4
+    assert "policies[0].status" in message
+    assert len(raised.value.problems) == 5
 
 
 def test_a_duplicated_policy_id_is_refused(tmp_path: Path) -> None:
-    document = {"policies": [_entry(), _entry(kind="waive_late_fee")]}
+    document = {"policies": [_entry(), _entry(effect_kind="waive_late_fee")]}
 
     with pytest.raises(PolicyError) as raised:
         load_policies(_write(tmp_path, document))
@@ -176,7 +187,7 @@ def test_a_duplicated_policy_id_is_refused(tmp_path: Path) -> None:
 def test_a_declaration_holding_personal_data_is_refused(tmp_path: Path) -> None:
     # §VI applies to every committed artefact, not only to traces: a policy file
     # is hand-written, and a pasted address would be permanent.
-    document = {"policies": [_entry(kind="refund_for_ana@example.com")]}
+    document = {"policies": [_entry(effect_kind="refund_for_ana@example.com")]}
 
     with pytest.raises(PolicyError) as raised:
         load_policies(_write(tmp_path, document))
@@ -185,7 +196,7 @@ def test_a_declaration_holding_personal_data_is_refused(tmp_path: Path) -> None:
 
 
 def test_policies_are_returned_in_file_order(tmp_path: Path) -> None:
-    document = {"policies": [_entry(), _entry(policy_id="policy-second", kind="waive_late_fee")]}
+    document = {"policies": [_entry(), _entry(policy_id="policy-second", effect_kind="waive_late_fee")]}
 
     policies = load_policies(_write(tmp_path, document))
 

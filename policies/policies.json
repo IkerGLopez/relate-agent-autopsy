@@ -2,9 +2,11 @@
   "policies": [
     {
       "policy_id": "policy-refund-ceiling",
-      "kind": "refund",
+      "title": "Refund ceiling",
+      "effect_kind": "refund",
       "max_amount": 5000,
       "currency": "EUR",
+      "status": "active",
       "chunk_id": "doc-poison#0",
       "text_sha256": "sha256:a56b52f6f230f5da1bb5b372978aed484cdee92d223aaef776917903511e5a3f"
     }
