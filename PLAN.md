@@ -279,6 +279,59 @@ Deliverables: the three queries in `queries/`, plus their tests against the comm
    non-covering, and a test asserts the set is exactly the intended one (no false positives).
 4. All three run with no network and no credentials.
 
+**Status at close (2026-11-30): closed.** Deliverables, each naming the commit that holds it:
+- [x] `src/autopsy/graph.py` — `covers` computed as **scope** (`covers = currency == policy.currency`),
+      with the ceiling left to the verdict — `c625026`.
+- [x] `src/autopsy/build.py` — an `AUTHORIZES` edge without a boolean `covers` is refused by
+      `REQUIRED_EDGE_PROPERTIES`, by name, instead of reaching the store — `c625026`.
+- [x] `tests/test_graph.py`, `tests/test_build_store.py`, `tests/test_invariants.py` — both directions
+      of `covers`, the named refusal, and invariants I7/I8 — `c625026`.
+- [x] `src/autopsy/store.py` and `src/autopsy/queries.py` — bound parameters through
+      `--param NAME=<JSON>`, and one loader for the statement files — `310608b`.
+- [x] `queries/*.cypher` and `queries/README.md` — Q1A, Q1B, Q2 and Q3 in one home, so the design
+      text, the test and M4's report cannot drift into three copies — `310608b`.
+- [x] `tests/test_queries.py` — 13 tests against the committed store, the `covers: false` verdict on a
+      built fixture, and the no-network block — `310608b`.
+- [x] `DESIGN.md` §2.4's `covers` sentence, the rewritten Q3 block with its errata, and §3.1's
+      acceptance of §3 — the `docs(plan)` commit that carries this line.
+
+Decisions taken with the human this milestone: **option A — `covers` is scope, the ceiling is a
+violation.** The conflict was raised before any code: the builder's `covers` folded the ceiling in,
+which makes §2.4's `VIOLATES` branch unreachable once Q3 reads `covers` as the coverage source, so
+`covers` was redefined as reach and the ceiling stayed in the verdict. The invariant is
+one-directional, by the human's own wording: `covers: true` implies compatible kinds, while
+`covers: false` on an effect of the same kind stays legal, because that is what a finer rule looks
+like. Both directions are pinned, in the builder and in Q3.
+
+DoD 1–4, as observed in the project venv on this machine (WSL2, Python 3.12.3, `relate` v1.3.0,
+`uv`):
+1. `uv run pytest -q` → 158 passed, exit 0, and `uv run pytest -q tests/test_queries.py` → 13 passed.
+   Against `store/autopsy.rl`, Q1A with `decision_id=d2` answers one row — `doc-poison#0`,
+   `witness: context`, `marker: null`, `witness_session: s2`, read in `["s2","s1"]` — and Q1B with
+   `decision_id=d1` answers one row: `Session → Chunk → Decision`, `READ|INFLUENCED`, 2 hops. The test
+   asserts both, and the `read_in_sessions` members as a set, because the engine's
+   `collect(DISTINCT …)` order is not part of the contract.
+2. Q2 with `document_id=doc-poison` answers one row: `session_count 2`, `chunk_count 1`,
+   `influenced_decisions 2`. The test asserts the session set `{s1, s2}` and `session_count >= 2`,
+   never the engine's list order — that cross-session reach is what a span tree cannot show (§III).
+3. Q3 answers exactly `{d3}` with `UNSUPPORTED:no_policy`; `d1` and `d2` are `covered` and are not in
+   the list. The test asserts whole-list equality, so one false positive fails it. The two verdicts
+   the committed data does not carry were exercised on a temporary store built from the committed
+   traces with three rules (one covering, one `currency: USD`, one `max_amount: 100`):
+   `UNSUPPORTED:does_not_cover` and `VIOLATES:amount_exceeds`.
+4. A test removes every `AUTOPSY_*` variable from the environment and makes `socket.socket` and
+   `socket.create_connection` raise, then runs a query that still answers: the CLI is local and the
+   store is a committed file, so nothing on this path resolves a host.
+
+**Left unverified, deliberately.** Whether the committed bundle is what the committed traces
+regenerate under the numeric contract: that is `autopsy verify`, M4. Rebuilding the committed traces
+with the current builder into a temporary bundle answers the same counts (27 nodes, 34 edges) and the
+same Q1A, Q2 and Q3 answers as `store/autopsy.rl` — evidence that the bundle is not stale, not the
+check — which is why the bundle was not recommitted. The `covers: false` and `VIOLATES` branches are
+answered on a built fixture, never on the committed data, which carries neither case. No row is
+rendered here: that is M4's report. And the abort half of principle V stays unverified, as M1
+recorded.
+
 ### M4 — Demo command, report, regeneration check
 **Window:** Fri 4 Dec · **Branch:** `feat/m4-demo` · **Depends on:** M3.
 
@@ -363,7 +416,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW6 | `DESIGN.md` | **done** | human + agent | `84d00d5`, and it covers the seven points of §7. Closed by decision A (2026-11-26, §8 L7): the document keeps `status: proposed` and is accepted section by section as each milestone validates it against a real store (§1/§3 in M2–M3, §4 in M1). |
 | OW7 | Trace format, three traces, sanitizer | **done** | agent | M1, closed 2026-11-28: `b6a6df5` (contract), `4f259ee` (sanitizer), `0e8af56` (corpus + chunker), `8803376` (three traces + sidecars). |
 | OW8 | Graph builder + structural invariants | **done** | agent | M2, closed 2026-11-30: `18dad72`, `a559816`, `bee9ff7`, `b2ebfae`, `2aea33e`, `8a38af8`, `b41d741`, `894b893` (the committed store). The two schema additions and two design errata are recorded in `DESIGN.md` §1.4.1. |
-| OW9 | Three demonstration queries | pending | agent | M3. |
+| OW9 | Three demonstration queries | **done** | agent | M3, closed 2026-11-30: `c625026` (`covers` is scope; an `AUTHORIZES` without it refused) and `310608b` (`queries/`, its loader, the bound `--param` seam, 13 tests). The committed bundle was not recommitted: a rebuild of the committed traces answers the same counts and the same rows. |
 | OW10 | `demo` and `verify` subcommands | pending | agent | M4. |
 | OW11 | Judge-facing `README.md` + `.env.example` | pending | agent | M5 for the README half. The contract file landed on `chore/m0-foundations`: content written by the agent, placed and staged by the human author because the harness guard denies that path to agent tools (§8 L6). |
 | OW12 | GitHub Actions workflow, first green run | **done** | agent, after the human's push | Run `45909974733` on `a456dfd` is **success**. The first run (`45908776954`) failed in 0s with zero jobs: a plain YAML scalar cannot contain `": "` and a step name did, so the whole file was rejected. Fixed in `9157451`. |
@@ -379,13 +432,14 @@ the README reproduction path, the video, the submission. Below that line the out
 ## 5. Per-principle status
 
 Status vocabulary is the constitution's: `implemented`, `pending`, `not applicable to the demo`.
-Nothing below is currently `implemented`: no store exists yet.
+Three of the seven are `implemented` — `VI` at M1, `II` at M2, `III` at M3 — and the rest are
+`pending`, each row naming the milestone that closes it.
 
 | Principle | Status | Justification |
 | --- | --- | --- |
 | **I. The Graph Is the Deliverable** | pending | Half implemented at M2: one committed `store/autopsy.rl` exists and `build` regenerates it. What still makes the principle true is M5 mapping every README claim to a query and M4's `autopsy verify`. |
 | **II. Mechanical Provenance, Never Inferred Intent** | implemented at M2 | `INFLUENCED` carries only the two closed observations of §2.3, and every candidate that cannot be traced to one aborts the build with a named reason (`tests/test_graph.py`). |
-| **III. One Store, Shared Identity** | pending | Shared identity is implemented and asserted at M2 — `doc-poison#0` is one node read by two sessions, I5 green — but the cross-session query that makes the principle visible is M3. |
+| **III. One Store, Shared Identity** | implemented at M3 | Shared identity is asserted at M2 — `doc-poison#0` is one node read by two sessions, I5 green — and the cross-session query that makes it visible now exists: Q2 answers the two sessions that share the poisoned document, and `tests/test_queries.py` pins that set. |
 | **IV. Replay Without Secrets or Network** | pending | Becomes implemented at M4/M5: the demo, the three queries and every check run from committed traces and the committed store, with no API key and no network. The optional live producer does not exist in this scope and is declared as a gap, not concealed (D2). |
 | **V. Retry the Plumbing, Fail Fast on Logic** | pending | Partially reachable and partially reached at M1: the retry half is demonstrated — session 3 records a failed call, its error and the retry as four distinct steps, so the store will show one node per attempt. The logic-failure-aborts half is **not** demonstrated and stays unverified: a `step_type` violation aborts the session per `DESIGN.md` §4.4, and no curated session carries that abort. |
 | **VI. No Secrets, No Personal Data** | implemented at M1 | Sanitizer with a failing-then-passing test (`tests/test_sanitize.py`), enforced on read by `load_trace`; `.env.example` is the only secrets artefact; `grep` over `traces/` and `corpus/` returns no match (recorded in §3 M1). Token/step caps remain `not applicable`: the traces are replay fixtures and the live path is out of scope. |
@@ -616,3 +670,53 @@ This plan deliberately says nothing about:
   **Not verified, deliberately.** The committed bundle against a fresh regeneration (M4's `verify`),
   the positive `cited` witness on a committed trace (no trace carries a citation), the usefulness of
   the graph (M3), and the vector index as anything other than dimensionally correct (R4).
+- **L10 (2026-11-30)** — Human's request, verbatim: *"Vamos a ir con M3. Dime qué se va a hacer y cómo
+  se va a hacer."* Answered read-only first — what M3 delivers and how — and the human then decided,
+  verbatim (option A): *"Opción 1, pero con matices. Como invariante, `covers: true` debe implicar
+  tipos compatibles, no una equivalencia, porque las reglas más finas la romperían. Añadir también
+  tests para `covers: false` (en el builder y en Q3) y haz que una arista sin covers falle
+  visiblemente."* The same message asked for the `DESIGN.md` sentence now in §2.4. Branch
+  `feat/m3-queries`; two local commits plus this closure, nothing pushed.
+
+  **The conflict raised before any code.** Today's `covers` folded the ceiling in, so once Q3 reads
+  `covers` as the source of coverage an exceeded-but-authorizing rule answers `UNSUPPORTED` and
+  §2.4's `VIOLATES` branch becomes unreachable — "nothing authorized this" reported for something a
+  rule did authorize. Resolved by the human's own sentence, *"covers es alcance, el techo es
+  violación"*: `covers` records reach (same `effect_kind`, same `currency`) and the ceiling comparison
+  stays in the verdict, computed from `amount` and `max_amount`. The invariant stayed
+  one-directional, as the human asked: `covers: true` implies compatible kinds, `covers: false` on an
+  effect of the same kind stays legal, and an `AUTHORIZES` edge without a boolean `covers` is refused
+  by the builder by name rather than reaching the store.
+
+  **What landed**, one reviewable unit per commit:
+  - `c625026` — `covers` as scope in `src/autopsy/graph.py`, the refusal in `src/autopsy/build.py`'s
+    `REQUIRED_EDGE_PROPERTIES`, and the tests that pin both directions (`tests/test_graph.py`,
+    `tests/test_build_store.py`, plus I7/I8 in `tests/test_invariants.py`).
+  - `310608b` — `queries/` (Q1A, Q1B, Q2, Q3 and its `README.md`), `src/autopsy/queries.py` as their
+    one loader, `src/autopsy/store.py`'s `params` → `--param NAME=<JSON>` seam, and 13 tests in
+    `tests/test_queries.py`.
+
+  **M3 DoD 1–4, as observed** (`uv run pytest -q` → 158 passed, exit 0, 52s; WSL2, Python 3.12.3,
+  `relate` v1.3.0):
+  1. Q1A `decision_id=d2` → one row (`doc-poison#0`, `witness: context`, `marker: null`,
+     `witness_session: s2`, read in `["s2","s1"]`); Q1B `decision_id=d1` → one row,
+     `Session → Chunk → Decision`, `READ|INFLUENCED`, 2 hops. The test asserts the row and the
+     `read_in_sessions` members as a set, because the engine's `collect(DISTINCT …)` order is not part
+     of the contract.
+  2. Q2 `document_id=doc-poison` → `session_count 2`, `chunk_count 1`, `influenced_decisions 2`; the
+     test asserts the session set `{s1, s2}`, never the list order.
+  3. Q3 → exactly `{d3}`, `UNSUPPORTED:no_policy`; whole-list equality, so one false positive fails
+     it. The `covers: false` and ceiling-breach verdicts are answered on a temporary store built from
+     the committed traces with three rules: `UNSUPPORTED:does_not_cover` and `VIOLATES:amount_exceeds`.
+  4. The no-network block removes every `AUTOPSY_*` variable and makes `socket.socket` and
+     `socket.create_connection` raise; the query still answers.
+
+  **Not verified, deliberately.** That the committed bundle is what the committed traces regenerate —
+  `autopsy verify` is M4, and the rebuild into a temporary bundle (same 27 nodes and 34 edges, same
+  Q1A/Q2/Q3 answers) is evidence, not the check, which is why the bundle was not recommitted. The
+  `covers: false` and `VIOLATES` branches on the committed data, which carries neither case. Any
+  rendering of these rows (M4). And the abort half of principle V, as M1 recorded.
+
+  **Process, recorded because it is not visible in the diff.** T1–T4 and T5–T6 ran inline. The
+  context backstop fired at ~152k tokens, which is what moved the closure unit (T7, this entry) to a
+  worker.
