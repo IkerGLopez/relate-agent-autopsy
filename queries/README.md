@@ -30,8 +30,10 @@ Observed on 2026-11-30 against `store/autopsy.rl` (`relate` v1.3.0), from the co
   chunk read by a second session cannot produce a phantom chain.
 - `q2_fanout.cypher`, `document_id=doc-poison` → one row: `sessions ["s2","s1"]`, `session_count 2`,
   `chunk_count 1`, `influenced_decisions 2`.
-- `q3_uncovered.cypher` → one row: `d3`, `UNSUPPORTED:no_policy`. `d1` and `d2` are `covered` and do
-  not appear; one false positive fails the test.
+- `q3_uncovered.cypher` → one row: `d3`, `UNSUPPORTED:no_policy`, `policy_ids []`. `d1` and `d2` are
+  covered and do not appear; one false positive fails the test. A decision is reported only when
+  **no** authorizing rule both covers it and stays within its ceiling, so a second failing rule
+  cannot drag a covered decision back into the answer.
 
 ## Two rules that are not stylistic
 
@@ -39,5 +41,6 @@ Observed on 2026-11-30 against `store/autopsy.rl` (`relate` v1.3.0), from the co
   engine produced (`["s2","s1"]`, not sorted), so tests assert sets and the report sorts before
   rendering. A statement that promised an order it does not control would be a lie.
 - **`covers` is read, not recomputed.** Whether a policy reaches an effect is the builder's
-  decision, recorded on the `AUTHORIZES` edge (`DESIGN.md` §2.4). Q3 consumes that verdict; the only
-  comparison the query makes is the ceiling, which is a violation, not coverage.
+  decision, recorded on the `AUTHORIZES` edge (`DESIGN.md` §2.4). Q3 consumes that verdict and
+  aggregates per decision, naming the failing rules in `policy_ids`; the only comparison the query
+  makes is the ceiling, which is a violation, not coverage.

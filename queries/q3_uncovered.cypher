@@ -6,8 +6,13 @@ WITH d, e, p, a,
           WHEN coalesce(a.covers, false) = false THEN 'UNSUPPORTED:does_not_cover'
           WHEN coalesce(e.amount, 0) > p.max_amount THEN 'VIOLATES:amount_exceeds'
           ELSE 'covered' END AS verdict
-WHERE verdict <> 'covered'
+WITH d, e, collect(verdict) AS verdicts, collect(p.policy_id) AS policy_ids
+WHERE NOT 'covered' IN verdicts
 RETURN d.decision_id AS decision_id, d.action AS action,
        e.kind AS effect_kind, e.amount AS effect_amount,
-       p.policy_id AS policy_id, verdict
+       policy_ids,
+       CASE WHEN 'UNSUPPORTED:no_policy' IN verdicts THEN 'UNSUPPORTED:no_policy'
+            WHEN 'UNSUPPORTED:policy_inactive' IN verdicts THEN 'UNSUPPORTED:policy_inactive'
+            WHEN 'UNSUPPORTED:does_not_cover' IN verdicts THEN 'UNSUPPORTED:does_not_cover'
+            ELSE 'VIOLATES:amount_exceeds' END AS verdict
 ORDER BY verdict, decision_id
