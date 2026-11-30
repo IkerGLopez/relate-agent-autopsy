@@ -47,11 +47,19 @@ class Chunk:
 
 @dataclass(frozen=True)
 class Document:
-    """One corpus file, already chunked."""
+    """One corpus file, already chunked.
+
+    `content_hash` is the digest of the body — the text a session actually read
+    — and it is the `Document` node's identity in `DESIGN.md` §1.2: the same
+    corpus reached through two paths is one node. `size_bytes` is the file as it
+    sits on disk, front matter included.
+    """
 
     doc_id: str
     path: Path
     title: str
+    content_hash: str
+    size_bytes: int
     chunks: tuple[Chunk, ...]
 
 
@@ -154,7 +162,14 @@ def load_document(path: str | Path) -> Document:
         )
         for ordinal, window in enumerate(windows)
     )
-    return Document(doc_id=doc_id, path=document_path, title=declared["title"], chunks=chunks)
+    return Document(
+        doc_id=doc_id,
+        path=document_path,
+        title=declared["title"],
+        content_hash=text_sha256(body),
+        size_bytes=len(text.encode("utf-8")),
+        chunks=chunks,
+    )
 
 
 def load_corpus(root: str | Path) -> tuple[Document, ...]:
