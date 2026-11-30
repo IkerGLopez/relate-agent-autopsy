@@ -378,12 +378,19 @@ existed. Invariant I7 states the one guarantee the verdict relies on, in one dir
 kind stays legal, because that is exactly what a finer rule ("refunds of web orders only") looks
 like.
 
-Two of the five branches are structurally unreachable against today's builder: a rule of another
-kind, and an inactive rule, produce **no** `AUTHORIZES` edge at all, so they arrive as
-`UNSUPPORTED:no_policy`. That is what the `covers` decision in §1.4.1 intended — "no rule exists"
-and "a rule of this kind does not reach" are different facts, and silence must not be one of them.
-Both branches stay in the `CASE` as guards: if a future builder writes such an edge, the verdict is
-already correct.
+A decision can be authorized by more than one rule, so the verdict is aggregated **per decision**: Q3
+reports one only when no authorizing rule both covers the effect and stays within its ceiling, names
+the failing rules in `policy_ids`, and treats a failing rule beside a succeeding one as no finding.
+R3-001 was the opposite: a covered decision came back `does_not_cover` because a second rule failed.
+
+One of the five branches is structurally unreachable against today's builder: an inactive rule
+produces **no** `AUTHORIZES` edge at all, so it arrives as `UNSUPPORTED:no_policy`. That is what the
+`covers` decision in §1.4.1 intended — "no rule exists" and "a rule of this kind does not reach" are
+different facts, and silence must not be one of them. The branch stays in the `CASE` as a guard: if
+a future builder writes an edge for a rule that no longer authorizes, the verdict is already correct.
+A rule of another `effect_kind` cannot be reported as its own verdict at all, because the builder
+never writes that edge: a kind mismatch is the absence of a rule that speaks to the effect, not a
+branch that a guard would rescue.
 
 `UNSUPPORTED` means *nothing authorized this*; `VIOLATES` means *something authorized it and the
 effect exceeded what it allowed*. They are different findings and the report never merges them.
@@ -492,10 +499,15 @@ WITH d, e, p, a,
           WHEN coalesce(a.covers, false) = false THEN 'UNSUPPORTED:does_not_cover'
           WHEN coalesce(e.amount, 0) > p.max_amount THEN 'VIOLATES:amount_exceeds'
           ELSE 'covered' END AS verdict
-WHERE verdict <> 'covered'
+WITH d, e, collect(verdict) AS verdicts, collect(p.policy_id) AS policy_ids
+WHERE NOT 'covered' IN verdicts
 RETURN d.decision_id AS decision_id, d.action AS action,
        e.kind AS effect_kind, e.amount AS effect_amount,
-       p.policy_id AS policy_id, verdict
+       policy_ids,
+       CASE WHEN 'UNSUPPORTED:no_policy' IN verdicts THEN 'UNSUPPORTED:no_policy'
+            WHEN 'UNSUPPORTED:policy_inactive' IN verdicts THEN 'UNSUPPORTED:policy_inactive'
+            WHEN 'UNSUPPORTED:does_not_cover' IN verdicts THEN 'UNSUPPORTED:does_not_cover'
+            ELSE 'VIOLATES:amount_exceeds' END AS verdict
 ORDER BY verdict, decision_id
 ```
 
@@ -504,20 +516,27 @@ store (3 decisions, 1 returned):
 
 ```json
 [{"decision_id":"d3","action":"waive_late_fee","effect_kind":"waive_late_fee",
-  "effect_amount":250,"policy_id":null,"verdict":"UNSUPPORTED:no_policy"}]
+  "effect_amount":250,"policy_ids":[],"verdict":"UNSUPPORTED:no_policy"}]
 ```
 
 The two covered decisions (`d1` at 4800 and `d2` at 4200, both under the 5000 EUR ceiling, both
 `covers: true`) are absent, which is the whole point of the assertion: the test pins the exact set,
-so a false positive fails. The `does_not_cover` and `VIOLATES` branches are answered on a temporary
-store built from the committed traces with three rules — one covering, one in another currency, one
-with a ceiling below both refunds — because the committed narrative produces neither.
+so a false positive fails. The `does_not_cover` and `VIOLATES` branches are answered on temporary
+stores built from the committed traces — one rule in another currency, and one whose ceiling sits
+below both refunds — because the committed narrative produces neither. A third store carries all
+three rules and must answer exactly the same single row as the committed one: a decision one covering
+rule authorizes is settled, whatever the other rules say.
 
 **Errata (M3).** The pre-M3 text of this block compared `p.effect_kind <> e.kind` and matched
 `AUTHORIZES` without binding the edge to a variable; it read `UNSUPPORTED:kind_mismatch`, a verdict
 the builder cannot produce, since a rule of another kind gets no edge. It also ignored `covers`, the
 property §1.4.1 added for exactly this question. Both are superseded by the block above, which is
 the text `queries/q3_uncovered.cypher` contains and the only one that runs.
+
+**Correction (M3, review finding R3-001).** The first version filtered per `AUTHORIZES` edge and
+returned `policy_id`, so a decision covered by one rule took the verdict of a second, failing rule — a
+false positive the three-rule fixture had *asserted* instead of caught. The statement now aggregates
+per decision, `policy_ids` replaces `policy_id`, and the committed bundle's answers are unchanged.
 
 ### Auxiliary queries (tests)
 

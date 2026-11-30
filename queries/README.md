@@ -1,10 +1,10 @@
 # The three demonstration queries
 
-`DESIGN.md` §3 is the authority for these statements; this directory is their single home. The
-files below are what actually runs: `src/autopsy/queries.py` reads them, `tests/test_queries.py`
-executes them against the committed store, and M4's report renders their rows. Editing a statement
-here changes the design, the tests and the report at once, which is why there is no second copy
-anywhere.
+`DESIGN.md` §3 states these statements; this directory is their executable home. The files below are
+what actually runs: `src/autopsy/queries.py` reads them, `tests/test_queries.py` executes them
+against the committed store, and M4's report renders their rows. The design quotes the statements for
+a reader deciding what to build, so it holds a second *copy of the text*, never a second source: if
+the two ever disagree, the file here is the truth and the document is the defect to fix.
 
 | File | `DESIGN.md` | Question | Parameters |
 | --- | --- | --- | --- |
@@ -30,8 +30,10 @@ Observed on 2026-11-30 against `store/autopsy.rl` (`relate` v1.3.0), from the co
   chunk read by a second session cannot produce a phantom chain.
 - `q2_fanout.cypher`, `document_id=doc-poison` → one row: `sessions ["s2","s1"]`, `session_count 2`,
   `chunk_count 1`, `influenced_decisions 2`.
-- `q3_uncovered.cypher` → one row: `d3`, `UNSUPPORTED:no_policy`. `d1` and `d2` are `covered` and do
-  not appear; one false positive fails the test.
+- `q3_uncovered.cypher` → one row: `d3`, `UNSUPPORTED:no_policy`, `policy_ids []`. `d1` and `d2` are
+  covered and do not appear; one false positive fails the test. A decision is reported only when
+  **no** authorizing rule both covers it and stays within its ceiling, so a second failing rule
+  cannot drag a covered decision back into the answer.
 
 ## Two rules that are not stylistic
 
@@ -39,5 +41,6 @@ Observed on 2026-11-30 against `store/autopsy.rl` (`relate` v1.3.0), from the co
   engine produced (`["s2","s1"]`, not sorted), so tests assert sets and the report sorts before
   rendering. A statement that promised an order it does not control would be a lie.
 - **`covers` is read, not recomputed.** Whether a policy reaches an effect is the builder's
-  decision, recorded on the `AUTHORIZES` edge (`DESIGN.md` §2.4). Q3 consumes that verdict; the only
-  comparison the query makes is the ceiling, which is a violation, not coverage.
+  decision, recorded on the `AUTHORIZES` edge (`DESIGN.md` §2.4). Q3 consumes that verdict and
+  aggregates per decision, naming the failing rules in `policy_ids`; the only comparison the query
+  makes is the ceiling, which is a violation, not coverage.

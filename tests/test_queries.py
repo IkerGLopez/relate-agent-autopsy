@@ -15,11 +15,11 @@ Three choices that are not stylistic:
 - **List members are compared as sets.** `collect(DISTINCT ...)` returns whatever
   order the engine produced (observed: `["s2","s1"]`), so the contract is the set
   of sessions, never its order; rendering order belongs to the report (§3 Q2).
-- **The two coverage verdicts beyond the committed data need their own store.**
-  The committed three sessions produce no `covers: false` and no ceiling breach,
-  so a temporary store is built from the committed traces with three rules: one
-  covering, one in another currency, one with a ceiling below both refunds. One
-  build serves both tests, and a red here can never explain a green above.
+- **The three coverage verdicts need their own stores.** The committed three sessions produce no
+  `covers: false`, no ceiling breach and no second rule on the same decision, so three temporary
+  stores are built from the committed traces: one rule per fixture, plus a three-rule store that
+  must answer nothing for a decision one covering rule already authorizes (R3-001). One build per
+  claim, and a red here can never explain a green above.
 
 Every test that drives the CLI skips when the binary is absent (`AGENTS.md`
 "Tests": the suite passes on a machine with no `relate` and no network).
@@ -63,37 +63,56 @@ def store() -> Path:
     return COMMITTED_STORE
 
 
-def _three_rules(directory: Path) -> Path:
-    """The committed rule plus two that reach differently, in a temporary file."""
+def _rules(directory: Path, *overrides: dict[str, Any]) -> Path:
+    """The committed rule, plus each override, as a temporary policies file."""
     committed = json.loads(POLICIES_PATH.read_text(encoding="utf-8"))["policies"][0]
-    variants = [
-        dict(committed),
-        dict(
-            committed,
-            policy_id="policy-stricter-ceiling",
-            title="Stricter refund ceiling",
-            max_amount=100,
-        ),
-        dict(
-            committed,
-            policy_id="policy-other-currency",
-            title="Refund ceiling in another currency",
-            currency="USD",
-        ),
-    ]
+    entries = [dict(committed, **override) for override in overrides]
     path = directory / "policies.json"
-    path.write_text(json.dumps({"policies": variants}, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps({"policies": entries}, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def _built_store(
+    tmp_path_factory: pytest.TempPathFactory,
+    prefix: str,
+    *overrides: dict[str, Any],
+) -> Path:
+    """One build of the committed traces under the rules a test names."""
+    _require_binary()
+    directory = tmp_path_factory.mktemp(prefix)
+    bundle = directory / "autopsy.rl"
+    build_store(TRACES_DIR, CORPUS_DIR, _rules(directory, *overrides), bundle)
+    return bundle
+
+
+_STRICTER = {
+    "policy_id": "policy-stricter-ceiling",
+    "title": "Stricter refund ceiling",
+    "max_amount": 100,
+}
+_OTHER_CURRENCY = {
+    "policy_id": "policy-other-currency",
+    "title": "Refund ceiling in another currency",
+    "currency": "USD",
+}
 
 
 @pytest.fixture(scope="module")
 def three_rule_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One build of the committed traces under three rules (§2.4's other verdicts)."""
-    _require_binary()
-    directory = tmp_path_factory.mktemp("autopsy-three-rules")
-    bundle = directory / "autopsy.rl"
-    build_store(TRACES_DIR, CORPUS_DIR, _three_rules(directory), bundle)
-    return bundle
+    """One decision, three rules: covering, breached and in another currency."""
+    return _built_store(tmp_path_factory, "autopsy-three-rules", {}, _STRICTER, _OTHER_CURRENCY)
+
+
+@pytest.fixture(scope="module")
+def other_currency_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Only a rule in another currency: no valid policy, and no breach either."""
+    return _built_store(tmp_path_factory, "autopsy-other-currency", _OTHER_CURRENCY)
+
+
+@pytest.fixture(scope="module")
+def stricter_ceiling_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Only a ceiling below both refunds: the rule reaches them and is breached."""
+    return _built_store(tmp_path_factory, "autopsy-stricter-ceiling", _STRICTER)
 
 
 # -- the catalogue itself --------------------------------------------------
@@ -196,52 +215,62 @@ def test_q3_returns_exactly_the_decision_with_no_policy(store: Path) -> None:
             "action": "waive_late_fee",
             "effect_kind": "waive_late_fee",
             "effect_amount": 250,
-            "policy_id": None,
+            "policy_ids": [],
             "verdict": "UNSUPPORTED:no_policy",
         }
     ]
 
 
-def test_q3_reports_a_rule_of_the_right_kind_that_does_not_reach(three_rule_store: Path) -> None:
-    """S6: `covers: false` is a verdict, not the same silence as no rule at all."""
-    reached = {
-        row["decision_id"]: row["verdict"]
-        for row in queries.uncovered(three_rule_store)
-        if row["policy_id"] == "policy-other-currency"
-    }
+def test_q3_ignores_a_decision_one_covering_rule_already_authorizes(
+    three_rule_store: Path,
+) -> None:
+    """R3-001: one covering rule settles a decision, whatever the other rules say.
 
-    assert reached == {
-        "d1": "UNSUPPORTED:does_not_cover",
-        "d2": "UNSUPPORTED:does_not_cover",
-    }
+    Before the correction the verdict was computed per `AUTHORIZES` edge, so a
+    decision covered by one rule came back as `does_not_cover` or `VIOLATES`
+    because a second rule failed — a false positive on a query whose question is
+    which decisions have no valid policy at all. The assertion is whole-list
+    equality on purpose: the old shape returned four rows here.
+    """
+    assert queries.uncovered(three_rule_store) == [
+        {
+            "decision_id": "d3",
+            "action": "waive_late_fee",
+            "effect_kind": "waive_late_fee",
+            "effect_amount": 250,
+            "policy_ids": [],
+            "verdict": "UNSUPPORTED:no_policy",
+        }
+    ]
 
 
-def test_q3_reports_an_excess_over_the_ceiling_as_a_violation(three_rule_store: Path) -> None:
+def test_q3_reports_a_rule_of_the_right_kind_that_does_not_reach(
+    other_currency_store: Path,
+) -> None:
+    """S6: with no covering rule, `covers: false` is a verdict, not the same as silence."""
+    rows = queries.uncovered(other_currency_store)
+
+    assert [(row["decision_id"], row["verdict"], row["policy_ids"]) for row in rows] == [
+        ("d1", "UNSUPPORTED:does_not_cover", ["policy-other-currency"]),
+        ("d2", "UNSUPPORTED:does_not_cover", ["policy-other-currency"]),
+        ("d3", "UNSUPPORTED:no_policy", []),
+    ]
+
+
+def test_q3_reports_an_excess_over_the_ceiling_as_a_violation(
+    stricter_ceiling_store: Path,
+) -> None:
     """S5: the ceiling stays a violation, not a coverage failure.
 
     `covers` records scope, so a rule that reaches the effect and is breached must
     still be named by §2.4's sharper verdict.
     """
-    exceeded = {
-        row["decision_id"]: row["verdict"]
-        for row in queries.uncovered(three_rule_store)
-        if row["policy_id"] == "policy-stricter-ceiling"
-    }
+    rows = queries.uncovered(stricter_ceiling_store)
 
-    assert exceeded == {"d1": "VIOLATES:amount_exceeds", "d2": "VIOLATES:amount_exceeds"}
-
-
-def test_q3_never_reports_a_rule_that_covers(three_rule_store: Path) -> None:
-    """S3's negative side: the covering rule contributes no row at all."""
-    rows = queries.uncovered(three_rule_store)
-
-    assert [row for row in rows if row["policy_id"] == "policy-refund-ceiling"] == []
-    assert sorted((row["decision_id"], row["policy_id"], row["verdict"]) for row in rows) == [
-        ("d1", "policy-other-currency", "UNSUPPORTED:does_not_cover"),
-        ("d1", "policy-stricter-ceiling", "VIOLATES:amount_exceeds"),
-        ("d2", "policy-other-currency", "UNSUPPORTED:does_not_cover"),
-        ("d2", "policy-stricter-ceiling", "VIOLATES:amount_exceeds"),
-        ("d3", None, "UNSUPPORTED:no_policy"),
+    assert [(row["decision_id"], row["verdict"]) for row in rows] == [
+        ("d3", "UNSUPPORTED:no_policy"),
+        ("d1", "VIOLATES:amount_exceeds"),
+        ("d2", "VIOLATES:amount_exceeds"),
     ]
 
 
