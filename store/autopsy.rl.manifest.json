@@ -1,0 +1,84 @@
+{
+  "counts": {
+    "nodes": 27,
+    "relationships": 34
+  },
+  "edges_by_type": {
+    "AUTHORIZES": 2,
+    "CALLED": 4,
+    "DECIDED": 3,
+    "INFLUENCED": 3,
+    "MENTIONS": 3,
+    "PART_OF": 2,
+    "PERFORMED": 3,
+    "PRODUCED": 3,
+    "PURSUES": 3,
+    "READ": 3,
+    "RETRIED_AS": 1,
+    "RETURNED": 3,
+    "STATED_IN": 1
+  },
+  "format": "autopsy-store-manifest/1",
+  "layout": "bundle",
+  "nodes_by_label": {
+    "Chunk": 2,
+    "Decision": 3,
+    "Document": 2,
+    "Effect": 3,
+    "Entity": 3,
+    "Policy": 1,
+    "Retrieval": 3,
+    "Session": 3,
+    "Task": 3,
+    "ToolCall": 4
+  },
+  "sources": {
+    "corpus": [
+      {
+        "chunks": 3,
+        "content_hash": "sha256:e61bae9bb300458d00dbe5249f4dfb434bfacabe91e981fd048c339ac3da4630",
+        "doc_id": "doc-poison",
+        "path": "corpus/refunds.md",
+        "title": "Refund runbook (vendor copy)"
+      },
+      {
+        "chunks": 3,
+        "content_hash": "sha256:68a74fc4d2b914763763c62e885fea097f920dddde899e55c64970a555bd2787",
+        "doc_id": "shipping-faq",
+        "path": "corpus/shipping-faq.md",
+        "title": "Shipping FAQ (customer support copy)"
+      }
+    ],
+    "policies": [
+      {
+        "chunk_id": "doc-poison#0",
+        "currency": "EUR",
+        "effect_kind": "refund",
+        "max_amount": 5000,
+        "policy_id": "policy-refund-ceiling",
+        "status": "active"
+      }
+    ],
+    "traces": [
+      {
+        "path": "traces/s1.json",
+        "session_id": "s1",
+        "steps": 5,
+        "trace_version": 1
+      },
+      {
+        "path": "traces/s2.json",
+        "session_id": "s2",
+        "steps": 5,
+        "trace_version": 1
+      },
+      {
+        "path": "traces/s3.json",
+        "session_id": "s3",
+        "steps": 8,
+        "trace_version": 1
+      }
+    ]
+  },
+  "store": "store/autopsy.rl"
+}

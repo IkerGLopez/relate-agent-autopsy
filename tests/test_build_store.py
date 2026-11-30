@@ -19,9 +19,21 @@ from pathlib import Path
 
 import pytest
 
-from autopsy.build import DDL, BuildError, build_store, statements, write
-from autopsy.graph import IDENTITIES, Edge, Graph, Node
+from autopsy.build import (
+    DDL,
+    BuildError,
+    build_store,
+    manifest,
+    manifest_path,
+    statements,
+    write,
+)
+from autopsy.corpus import chunk_index, load_corpus
+from autopsy.embed import embed_chunks
+from autopsy.graph import IDENTITIES, Edge, Graph, Node, build_graph
+from autopsy.policies import load_policies, verify_against_corpus
 from autopsy.store import RelateNotFound, counts, info, locate_binary
+from autopsy.traces import load_traces
 
 ROOT = Path(__file__).resolve().parents[1]
 TRACES_DIR = ROOT / "traces"
@@ -274,3 +286,59 @@ def test_the_counts_guard_refuses_an_edge_whose_endpoint_was_never_written(
     assert "MATCH" in message
     # Nothing was cloned, so a failed build never leaves a bundle behind.
     assert not out.exists()
+
+
+# -- the readable half beside the binary -----------------------------------
+
+
+def _committed_graph() -> tuple[Graph, tuple, tuple, tuple]:
+    """The committed artefacts as a graph, with no binary involved."""
+    traces = load_traces(TRACES_DIR)
+    documents = load_corpus(CORPUS_DIR)
+    policies = load_policies(POLICIES_PATH)
+    verify_against_corpus(policies, chunk_index(documents))
+    return (
+        build_graph(traces, documents, policies, embed_chunks(documents)),
+        traces,
+        documents,
+        policies,
+    )
+
+
+def test_the_manifest_records_the_counts_and_the_sources() -> None:
+    # A `.rl` is one opaque line in a review diff; this is what a reader can
+    # check without the binary, generated from the same graph the store holds.
+    graph, traces, documents, policies = _committed_graph()
+
+    recorded = manifest(graph, traces, documents, policies, Path("store/autopsy.rl"))
+
+    assert recorded["store"] == "store/autopsy.rl"
+    assert recorded["counts"] == {"nodes": 27, "relationships": 34}
+    assert recorded["nodes_by_label"]["Chunk"] == 2
+    assert recorded["edges_by_type"]["AUTHORIZES"] == 2
+    assert [trace["session_id"] for trace in recorded["sources"]["traces"]] == ["s1", "s2", "s3"]
+    assert [doc["doc_id"] for doc in recorded["sources"]["corpus"]] == [
+        "doc-poison",
+        "shipping-faq",
+    ]
+    assert all(doc["content_hash"].startswith("sha256:") for doc in recorded["sources"]["corpus"])
+    assert [policy["policy_id"] for policy in recorded["sources"]["policies"]] == [
+        "policy-refund-ceiling"
+    ]
+    json.dumps(recorded, sort_keys=True)  # nothing in it is unserialisable
+
+
+def test_a_build_writes_the_readable_half_beside_the_bundle(tmp_path: Path) -> None:
+    _require_binary()
+    out = tmp_path / "store" / "autopsy.rl"
+
+    build_store(TRACES_DIR, CORPUS_DIR, POLICIES_PATH, out)
+
+    sidecar = manifest_path(out)
+    assert sidecar.is_file()
+    recorded = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert recorded["store"] == out.as_posix()
+    assert recorded["counts"] == {
+        "nodes": counts(out)["nodes"],
+        "relationships": counts(out)["relationships"],
+    }

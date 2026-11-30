@@ -27,15 +27,21 @@ from __future__ import annotations
 import json
 import math
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from autopsy.corpus import chunk_index, load_corpus
+from autopsy.corpus import Document, chunk_index, load_corpus
 from autopsy.embed import embed_chunks
 from autopsy.graph import EDGE_NAMES, IDENTITIES, Edge, Graph, Node, build_graph
-from autopsy.policies import load_policies, verify_against_corpus
+from autopsy.policies import Policy, load_policies, verify_against_corpus
 from autopsy.store import RelateError, clone, counts, execute
-from autopsy.traces import load_traces
+from autopsy.traces import Trace, load_traces
+
+#: The readable half of the store: counts, labels and the digests of what produced
+#: the bundle, written beside it. A `.rl` is one opaque line in a review diff, so
+#: without this file the only record of its contents is a commit message.
+MANIFEST_SUFFIX = ".manifest.json"
 
 #: `DESIGN.md` §1.4's DDL block, verbatim and in order: ten uniqueness
 #: constraints, one range index, one vector index. Quoted rather than generated
@@ -171,6 +177,79 @@ def write(
     return destination
 
 
+def manifest(
+    graph: Graph,
+    traces: Sequence[Trace],
+    documents: Sequence[Document],
+    policies: Sequence[Policy],
+    store: str | Path,
+) -> dict[str, Any]:
+    """The store's readable half, written beside the bundle.
+
+    A `.rl` bundle is a binary artefact: in a pull request diff it is one opaque
+    line, so the counts, the labels and the digests of what produced it would
+    otherwise only exist in a commit message nobody re-reads. This is generated,
+    never hand-written, so it cannot drift from the store it describes.
+
+    Everything here is sorted, so two builds of the same artefacts produce the
+    same document (PLAN §2: equality of what queries answer, not of bytes).
+    """
+    return {
+        "format": "autopsy-store-manifest/1",
+        "store": Path(store).as_posix(),
+        "layout": "bundle",
+        "counts": {"nodes": len(graph.nodes), "relationships": len(graph.edges)},
+        "nodes_by_label": graph.by_label(),
+        "edges_by_type": graph.by_type(),
+        "sources": {
+            "traces": [
+                {
+                    "path": trace.path.as_posix(),
+                    "session_id": str(trace.session_id),
+                    "trace_version": int(trace.document["trace_version"]),
+                    "steps": len(trace.steps),
+                }
+                for trace in sorted(traces, key=lambda item: str(item.session_id))
+            ],
+            "corpus": [
+                {
+                    "doc_id": document.doc_id,
+                    "path": document.path.as_posix(),
+                    "title": document.title,
+                    "content_hash": document.content_hash,
+                    "chunks": len(document.chunks),
+                }
+                for document in sorted(documents, key=lambda item: item.doc_id)
+            ],
+            "policies": [
+                {
+                    "policy_id": policy.policy_id,
+                    "effect_kind": policy.effect_kind,
+                    "max_amount": policy.max_amount,
+                    "currency": policy.currency,
+                    "status": policy.status,
+                    "chunk_id": policy.chunk_id,
+                }
+                for policy in sorted(policies, key=lambda item: item.policy_id)
+            ],
+        },
+    }
+
+
+def manifest_path(store: str | Path) -> Path:
+    """Where the readable half lives for a given bundle."""
+    return Path(f"{store}{MANIFEST_SUFFIX}")
+
+
+def _record(store: Path, document: dict[str, Any]) -> Path:
+    path = manifest_path(store)
+    path.write_text(
+        json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def build_store(
     traces_dir: str | Path,
     corpus_dir: str | Path,
@@ -193,7 +272,8 @@ def build_store(
     policies = load_policies(Path(policies_path))
     verify_against_corpus(policies, chunk_index(documents))
     graph = build_graph(traces, documents, policies, embed_chunks(documents))
-    write(graph, out, binary=binary)
+    destination = write(graph, out, binary=binary)
+    _record(destination, manifest(graph, traces, documents, policies, destination))
     return graph
 
 
