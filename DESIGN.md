@@ -279,7 +279,13 @@ Two errata against this document, observed while pinning the invariants:
 - **Task** — the goal statement the session pursues, taken verbatim (sanitized) from the trace. It
   is the only place a natural-language intent is stored, and it is never used to infer an edge.
 - **Document** — a corpus artefact with an immutable content hash. It is the unit of contamination:
-  if the text is wrong, every chunk of it is wrong, in every session that read it.
+  if the text is wrong, every chunk of it is wrong, in every session that read it. Its `path` is
+  descriptive metadata, not identity (`content_hash` is), and it is recorded as the build reached
+  the file: `corpus/refunds.md` under the default `--corpus corpus`, an absolute path if that is
+  what was passed. `Session.trace_path` records its argument the same way. The committed bundle is
+  therefore the reproducible one from the repository root with the default arguments — which is
+  exactly what `autopsy verify` runs — and `verify` names both fields when a rebuild disagrees
+  about them (`PLAN.md` §4, OW20).
 - **Chunk** — a fixed-size window of a document, the unit that is retrieved, cited and influenced.
   It is the granularity of provenance because it is the granularity the model actually saw.
 - **Retrieval** — one instrumented search: the query string, `k`, the strategy identifier, and the
@@ -1092,7 +1098,8 @@ Every rendering rule above is either enforced by code a test drives, or declared
 
 `python -m autopsy verify` closes what §3.1 left open: it rebuilds the committed sources into a
 temporary directory and compares normalized rows, printing `store/autopsy.rl: equal — 4 statements,
-27 nodes and 34 relationships agree with a rebuild from the committed sources.` and exiting 0,
+session provenance, 27 nodes and 34 relationships agree with a rebuild from the committed sources.`
+and exiting 0,
 without touching the committed bundle's bytes. A bundle rebuilt from a single session's trace is
 reported as differing, with the node count named, and exits 1. Normalization removes row order and
 the order inside a `collect(DISTINCT …)` cell and nothing else, which

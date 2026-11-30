@@ -34,6 +34,7 @@ from typing import Any
 from autopsy import queries, report
 from autopsy.build import build_store
 from autopsy.store import counts
+from autopsy.store import query as run_statement
 
 #: The sources the committed bundle claims to come from: `build`'s own defaults, for the same
 #: reason. A different set of sources would be a different store, and `verify` has no flag to ask
@@ -42,6 +43,18 @@ STORE = report.STORE
 TRACES = report.TRACES
 CORPUS = Path("corpus")
 POLICIES = Path("policies") / "policies.json"
+
+
+#: The four demonstration statements answer forensic questions and live in `queries/`. This one
+#: does not, and deliberately is not one of them: it answers "is this the same graph", which is
+#: `verify`'s own question. `Session.trace_path` is the one property the build writes that no
+#: demonstration statement projects, so without this comparison a bundle whose sessions named
+#: absolute trace paths passed `verify` as equal (OW20 in `PLAN.md` §4).
+SESSION_PROVENANCE = (
+    "MATCH (s:Session) "
+    "RETURN s.session_id AS session_id, s.trace_path AS trace_path "
+    "ORDER BY session_id"
+)
 
 
 @dataclass(frozen=True)
@@ -78,9 +91,56 @@ def normalize_rows(rows: Iterable[Mapping[str, Any]]) -> list[str]:
     return sorted(normalized)
 
 
+def _differing_fields(
+    committed: list[dict[str, Any]], rebuilt: list[dict[str, Any]]
+) -> list[str]:
+    """Which projected fields disagree, compared one column at a time.
+
+    Per column rather than per row because rows have no stable key to align on: a `collect(DISTINCT
+    …)` cell is a set, and an added row shifts every index. Projecting a column to a sorted list of
+    its canonical values asks the question the reader asks — *which field changed?* — without
+    pretending the rows are aligned.
+    """
+    names = sorted({key for row in (*committed, *rebuilt) for key in row})
+    return [
+        name
+        for name in names
+        if sorted(json_canonical(row.get(name)) for row in committed)
+        != sorted(json_canonical(row.get(name)) for row in rebuilt)
+    ]
+
+
+def _difference(
+    what: str, committed: list[dict[str, Any]], rebuilt: list[dict[str, Any]]
+) -> str:
+    """One difference, naming the fields that disagree when they can be named.
+
+    "the answers differ (1 row(s) committed, 1 rebuilt)" tells a reader nothing they can act on:
+    two answers of the same size that differ only in `document_path` are a different thing from a
+    lost row (OW20 in `PLAN.md` §4).
+    """
+    fields = _differing_fields(committed, rebuilt)
+    subject = ", ".join(fields) if fields else "the answers"
+    verb = "differs" if len(fields) == 1 else "differ"
+    return (
+        f"{what}: {subject} {verb} "
+        f"({len(committed)} row(s) committed, {len(rebuilt)} rebuilt)"
+    )
+
+
 def _statement_differences(store: Path, rebuilt: Path) -> list[str]:
-    """Compare every statement the demo runs, one at a time, and name the ones that disagree."""
+    """Compare every statement the demo runs, one at a time, and name what disagrees.
+
+    The demo's statements come first, then the one comparison that is `verify`'s own: a difference
+    in what the build recorded about its sources is still a different store.
+    """
     differences: list[str] = []
+    committed_provenance = run_statement(store, SESSION_PROVENANCE)
+    rebuilt_provenance = run_statement(rebuilt, SESSION_PROVENANCE)
+    if normalize_rows(committed_provenance) != normalize_rows(rebuilt_provenance):
+        differences.append(
+            _difference("session provenance", committed_provenance, rebuilt_provenance)
+        )
     for section in report.SECTIONS:
         for block in section.blocks:
             params = dict(block.params)
@@ -88,10 +148,7 @@ def _statement_differences(store: Path, rebuilt: Path) -> list[str]:
             rebuilt_rows = queries.run(block.name, rebuilt, params)
             if normalize_rows(committed_rows) == normalize_rows(rebuilt_rows):
                 continue
-            differences.append(
-                f"{block.name}: the answers differ "
-                f"({len(committed_rows)} row(s) committed, {len(rebuilt_rows)} rebuilt)"
-            )
+            differences.append(_difference(block.name, committed_rows, rebuilt_rows))
     return differences
 
 
@@ -145,7 +202,7 @@ def summary(result: Verification) -> str:
     if result.equal:
         return (
             f"{result.store.as_posix()}: equal — {result.statements} statements, "
-            f"{result.committed_counts['nodes']} nodes and "
+            f"session provenance, {result.committed_counts['nodes']} nodes and "
             f"{result.committed_counts['relationships']} relationships agree with a rebuild "
             f"from the committed sources."
         )

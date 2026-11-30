@@ -384,7 +384,8 @@ DoD 1–3, as observed in the project venv on this machine (WSL2, Python 3.12.3,
    `d3 | waive_late_fee | waive_late_fee | 250 | — | UNSUPPORTED:no_policy`. The bundle's sha256 is
    identical before and after the run: the report reads the committed store, not a fresh build.
 2. `uv run python -m autopsy verify` → exit 0, stdout exactly `store/autopsy.rl: equal — 4
-   statements, 27 nodes and 34 relationships agree with a rebuild from the committed sources.`, and
+   statements, session provenance, 27 nodes and 34 relationships agree with a rebuild from the
+   committed sources.`, and
    the committed bundle's sha256 unchanged by the check. A bundle rebuilt from a single session's
    trace is reported as differing, with the node count named, and exits 1.
 3. A test removes every `AUTOPSY_*` variable plus `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`, and makes
@@ -393,10 +394,10 @@ DoD 1–3, as observed in the project venv on this machine (WSL2, Python 3.12.3,
    exit 0 (173 after T1, 158 at M3's close).
 
 **Left unverified, deliberately.** No CI run was made for this branch. **OW20** is open: the builder
-records the corpus argument's own spelling in `Document.path`, so a rebuild with an absolute corpus
-path answers Q1A and Q2 with a different `document_path` — `verify` does not normalize the column
-away, because the difference is real, and the committed bundle carries the relative form because
-`build`'s default produces it. The report's `Reading:` lines are static prose: each states only what
+records the argument's own spelling in `Document.path` and `Session.trace_path`, so a rebuild with
+an absolute corpus path answers Q1A and Q2 with a different `document_path` — `verify` does not
+normalize the column away, because the difference is real, and the committed bundle carries the
+relative form because `build`'s default produces it. The report's `Reading:` lines are static prose: each states only what
 its table shows, and no test can prove a sentence true of data it does not read. The arrow and
 em-dash rendering is asserted against the committed data plus the renderer's own in-memory fixtures,
 not against a rebuilt bundle.
@@ -483,7 +484,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW16 | Stretch: viewer | pending | agent | Only inside M6 with a cleared window. |
 | OW17 | Stretch: live path | pending | agent | Same rule; cut before the viewer only if secrets risk outweighs the value. |
 | OW18 | Bump the CI actions off the deprecated Node 20 runtime | pending | agent | Maintenance booked into M6 (§3 M6, R11). Observed as an annotation on run `46440482014`, not a failure: the workflow is green today and will break when GitHub removes the runtime. |
-| OW20 | `Document.path` records the corpus argument's own spelling | pending | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores the argument as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute path; the two stores then answer Q1A and Q2 with a different `document_path` (Q1B and Q3 agree — they do not project it). Reproduction: rebuild with an absolute `--corpus` into a temp bundle and run `q1a_evidence`. The committed bundle carries the relative form because `build`'s default produces it, so `python -m autopsy verify` from the repository root reproduces it and DoD 2 holds. Not fixed in M4: the open question is what `Document.path` *means* — the declared path or the loader's argument — which is `DESIGN.md` §1.2/§2.1 territory. `verify` deliberately does not normalize the column away, because the difference is real. Booked as a M6 candidate. The identifier was already referenced as OW20 in `cab9141`'s message before this row existed, so **OW19 is deliberately unused** rather than renumbered. |
+| OW20 | `Document.path` and `Session.trace_path` record the argument that reached the build | pending | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores each source path as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute one; `Session.trace_path` does the same for `--traces`. The committed bundle carries the relative form because `build`'s defaults produce it, so `python -m autopsy verify` from the repository root reproduces it and M4's DoD 2 holds. **Bounded by the follow-up commit that carries this line:** the boundary is now declared in `DESIGN.md` §2.1, `verify` names the differing field instead of saying "the answers differ", and two tests pin both spellings — including `trace_path`, which no demonstration statement projects and which therefore passed `verify` as equal before. The **semantic** fix stays open: it needs a declared path in the corpus front matter or the trace (`trace_version` 1→2), validated against the file the way `text_sha256` already is, plus a rebuild and recommit of the bundle and the observed values in `DESIGN.md` §3/§4. M6 candidate only if the window clears; otherwise it is declared unverified in M7. Numbered 20 because `cab9141`'s message used that identifier before this row existed, so **OW19 is deliberately unused**. |
 
 ---
 
@@ -792,8 +793,9 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
     0.0.0`, the three traces, `retrieval: hybrid:0.7lex+0.3vec · k=5 · svd=128`. Q1A and Q1B answer
     one row each, Q2 one row, Q3 one row (`d3`, `UNSUPPORTED:no_policy`). The bundle's sha256 is the
     same before and after the run: the report opens the committed store, not a fresh build.
-  - `uv run python -m autopsy verify` → exit 0, and stdout is exactly `store/autopsy.rl: equal — 4
-    statements, 27 nodes and 34 relationships agree with a rebuild from the committed sources.` A
+  - `uv run python -m autopsy verify` → exit 0, and stdout is exactly `store/autopsy.rl: equal —
+    4 statements, session provenance, 27 nodes and 34 relationships agree with a rebuild from the
+    committed sources.` A
     bundle rebuilt from one session's trace is reported as differing, with the node count named, and
     exits 1; the committed bundle's bytes are untouched by the check.
   - `uv run pytest -q` → 180 passed, exit 0 — 173 after T1 and 180 after T2, against 158 at M3's
