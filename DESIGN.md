@@ -130,7 +130,7 @@ Ten labels, no more. Each has exactly one identity property with a `UNIQUE` cons
 | `ToolCall` | `call_id` | 1 per attempt | `call_id`, `tool`, `attempt` (int), `status` (`ok`/`error`), `error_kind`, `error_message`, `args_json` (sanitized), `result_summary` |
 | `Decision` | `decision_id` | 1..n per task | `decision_id`, `action`, `rationale_summary`, `at_step` |
 | `Effect` | `effect_id` | exactly 1 per decision | `effect_id`, `kind`, `amount` (int, may be absent), `currency`, `target_ref`, `irreversible` (bool) |
-| `Policy` | `policy_id` | shared across sessions | `policy_id`, `title`, `effect_kind`, `max_amount` (int), `status` (`active`/`retired`) |
+| `Policy` | `policy_id` | shared across sessions | `policy_id`, `title`, `effect_kind`, `max_amount` (int), `currency`, `status` (`active`/`retired`) |
 | `Entity` | `entity_key` | shared across sessions | `entity_key` (`<kind>:<normalized name>`), `kind`, `name` |
 
 Identity rationale, in one line each:
@@ -155,7 +155,7 @@ failing invariant (I3).
 | `PURSUES` | `Session → Task` | exactly 1 | — |
 | `DECIDED` | `Task → Decision` | 1..n | — |
 | `PRODUCED` | `Decision → Effect` | exactly 1 | — |
-| `AUTHORIZES` | `Policy → Decision` | 0..n | — |
+| `AUTHORIZES` | `Policy → Decision` | 0..n | `covers` (bool) |
 | `STATED_IN` | `Policy → Chunk` | exactly 1 | — |
 | `READ` | `Session → Chunk` | 1..n | `ordinal` (first step index that put the chunk in context) |
 | `INFLUENCED` | `Chunk → Decision` | 0..n | `witness`, `marker`, `session_id` |
@@ -207,6 +207,51 @@ Notes that matter:
   legal on declared filter properties (verified: `WHERE c.doc_id = 'd1'` filtered the ranking).
 - `chunk.embedding` is a plain list of floats, not a `vector()` value: a list is JSON-serializable,
   rebuilds bit-identically from the same corpus, and indexes and searches correctly (verified).
+
+### 1.4.1 Accepted at M2 (2026-11-30)
+
+Accepted against a real store: `store/autopsy.rl`, 27 nodes and 34 relationships, produced by
+`uv run python -m autopsy build` from the three committed traces, the committed corpus and
+`policies/policies.json`. Every invariant in §3 holds on it, and two builds answer every query
+identically while the two bundles differ in bytes (§6.5).
+
+Two properties were added to the table above by this milestone, both with a reason:
+
+- **`Policy.currency`.** A ceiling without a unit is not comparable to an effect's `amount`, and
+  assuming one currency for every amount is a claim the corpus never makes. Comparison is verbatim.
+- **`AUTHORIZES.covers`.** The human chose it over computing the verdict in the query, so the store
+  itself distinguishes "no rule exists" (no edge) from "a rule of this kind exists and does not
+  reach" (`covers: false`). A retired policy authorizes nothing: it keeps its `STATED_IN` edge and
+  produces no `AUTHORIZES`.
+
+Rules frozen here because the builder had to pick one and a later reader has to be able to predict
+the build:
+
+- **Where a rule comes from.** `Policy` nodes are declared data in `policies/policies.json`, never
+  parsed out of prose, and each entry carries the `text_sha256` of the chunk that states it. A
+  policy whose chunk no session read fails the build, because the node would not be reachable from
+  a `Session` and I1 would fail inside the artefact.
+- **The witnessing step.** The `model_call` immediately preceding a decision in the session's step
+  order. No preceding `model_call` means no `INFLUENCED` edge, which is legal (§2.3).
+- **What `READ` counts.** The `returns[]` of that session's retrievals — what was returned was read
+  — and `ordinal` is the earliest retrieval step index. This is what makes I4b a check rather than
+  a tautology.
+- **`RETURNED`** takes `rank`, `score`, `lexical` and `vector` from the trace's own `returns[]`.
+  The builder invents no score and writes no `null`.
+- **`Entity`** is derived from `effect.target_ref`: `entity_key` is `<kind>:<collapsed lowercased
+  name>`, `kind` and `name` are its halves, and `MENTIONS` runs from the decision to the entity its
+  own effect names, with `role: affected`.
+- **`Chunk.char_start`/`char_end`** are derived from the 400/80 stride (`ordinal * 320`), not
+  stored, so they cannot disagree with the rule that cut the text.
+
+Two errata against this document, observed while pinning the invariants:
+
+1. §3's "each returns **zero rows** on a correct store" is literally false for the count-shaped
+   queries: I2, I3 and I4a end in `count(...)` and answer one row holding `0`, and D1/D2 are
+   auxiliary queries with real rows by design. The tests keep the Cypher verbatim and assert the
+   exact row it prints.
+2. Relate's parser rejects `--` label comments (`syntax error`, exit 6), so the executed text of an
+   invariant drops that comment line and nothing else.
 
 ### 1.5 Naming and value rules
 

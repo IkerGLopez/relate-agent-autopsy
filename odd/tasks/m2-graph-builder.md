@@ -31,11 +31,14 @@ quotes rather than restates.
   candidate with neither, with a `cited` marker whose chunk that session never retrieved, or with
   any other witness value, aborts the build; the builder never silently drops the edge.
 - **S5** — Human decision `1a` (this session): `Policy` nodes are **declared data**, not parsed
-  prose. `policies/policies.json` carries one entry per rule with `policy_id`, `kind` (the decision
-  action it governs), `max_amount`, `currency`, `chunk_id` and `text_sha256`. The builder requires
-  the chunk to exist in `corpus/` and the digest to match the recomputed one, exactly as a trace's
-  `returns[]` is checked, so a document edit invalidates the build instead of leaving a rule
-  silently out of date. `STATED_IN` points at that chunk.
+  prose. `policies/policies.json` carries one entry per rule with the properties §1.2 gives the
+  node — `policy_id`, `title`, `effect_kind`, `max_amount` (int), `currency`, `status` — plus
+  `chunk_id` and `text_sha256`. The builder requires the chunk to exist in `corpus/` and the digest
+  to match the recomputed one, exactly as a trace's `returns[]` is checked, so a document edit
+  invalidates the build instead of leaving a rule silently out of date. `STATED_IN` points at that
+  chunk. A policy stated in a chunk no session read fails the build: the node would not be
+  reachable from a `Session`, and I1 would fail inside the artefact. A `retired` policy keeps its
+  `STATED_IN` edge and authorizes nothing.
 - **S6** — Human decision `2a`: `Entity` nodes are derived mechanically from `effect.target_ref`.
   Frozen rule: `entity_key` is the `target_ref` verbatim, `kind` is the prefix before the first
   `:`, `name` the remainder; `MENTIONS` runs `Decision → Entity` for the entity named by **that
@@ -71,9 +74,9 @@ quotes rather than restates.
 2. **`READ`.** `Session → Chunk` is derived from the `returns[]` of that session's retrievals: what
    was returned was read. This is the same source that produces `RETURNED`, and it is what makes I4b
    checkable rather than circular.
-3. **`RETURNED`.** `rank` is the 0-based position in `returns[]`, consistent with `ordinal`. `score`,
-   `lexical` and `vector` are **absent**: the replay trace does not record them, and inventing them
-   would be inferred provenance (principle II). They are never written as `null`.
+3. **`RETURNED`.** `rank`, `score`, `lexical` and `vector` are copied from the trace's own
+   `returns[]`, which the schema requires in full. Nothing is computed, nothing is invented, and a
+   property is never written as `null`.
 4. **Covering criterion** as stated in S8. No decision in the demo traces is `non_covering`; the
    branch is defined and pinned by a synthetic unit test, not by editing the approved M1 narrative,
    because `corpus/shipping-faq.md` states no rule on purpose.
@@ -83,13 +86,13 @@ quotes rather than restates.
 
 | ID | Task | Spec | Route | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | `policies.py` + `policies/policies.json`: declared rules, digest-verified against the corpus; `tests/test_policies.py` | S5 | inline | pending |
-| T2 | `graph.py`: the ten labels, the thirteen types, derivation rules 1–4, digest checks, provenance rejection; `tests/test_graph.py` | S4 S6 S8 S9 | inline | pending |
-| T3 | `embed.py`: TF-IDF + seeded SVD, 128 dims, L2, whole-corpus vocabulary; `tests/test_embed.py` | S7 | inline | pending |
-| T4 | `build.py` (`statements()` pure, `write()` via the seam), `store.py` extensions (`clone`, safe batch), `build` CLI flags and help; `tests/test_build_store.py` | S1 S9 S10 | inline | pending |
-| T5 | `tests/test_invariants.py`: I1–I6, D1, D2, determinism probe; skip without the binary | S2 S3 | inline | pending |
-| T6 | Build and commit `store/autopsy.rl` from the committed traces, with the exact command in the commit body | S1 | inline | pending |
-| T7 | Close M2 in `PLAN.md` (DoD evidence, OW8, decisions, per-principle status) and accept `DESIGN.md` §1/§3 with the S8 amendment | S1–S10 | inline | pending |
+| T1 | `policies.py` + `policies/policies.json`: declared rules, digest-verified against the corpus; `tests/test_policies.py` | S5 | inline | `18dad72`, `a559816` |
+| T2 | `graph.py`: the ten labels, the thirteen types, derivation rules 1–5, digest checks, provenance rejection; `tests/test_graph.py` | S4 S6 S8 S9 | inline | `bee9ff7` |
+| T3 | `embed.py`: TF-IDF + seeded SVD, 128 dims, L2, whole-corpus vocabulary; `tests/test_embed.py` | S7 | worker | `b2ebfae` |
+| T4 | `build.py` (`statements()` pure, `write()` via the seam), `store.py` extensions (`clone`, safe batch, counts), `build` CLI flags and help; `tests/test_build_store.py`, `tests/test_cli.py` | S1 S9 S10 | worker + inline | `2aea33e`, `8a38af8` |
+| T5 | `tests/test_invariants.py`: I1–I6, D1, D2, determinism probe; skip without the binary | S2 S3 | worker | `b41d741` |
+| T6 | Build and commit `store/autopsy.rl` from the committed traces, with the exact command in the commit body | S1 | inline | `894b893` |
+| T7 | Close M2 in `PLAN.md` and accept `DESIGN.md` §1 with the amendments and the two errata | S1–S10 | inline | this commit |
 
 ## Log
 
@@ -111,3 +114,15 @@ quotes rather than restates.
   scores (rule 3), the covering criterion (S8), currency compared verbatim (rule 5), and the
   `MENTIONS` role `affected`. The 5000 EUR ceiling is transcribed from `corpus/refunds.md`, not
   invented, and the digest binds it to that text.
+- **L5 (2026-11-30)** — Closed; T1–T6 landed as `18dad72`, `a559816`, `bee9ff7`, `b2ebfae`,
+  `2aea33e`, `8a38af8`, `b41d741`, `894b893`. Three corrections recorded rather than left in place:
+  - Rule 3 above claimed `RETURNED` would carry no `score`, `lexical` or `vector`; it was written
+    from a filtered read of the traces. `traces.py` requires all four in `returns[]` and the
+    committed traces carry them, so the rule now copies them and the declared gap is withdrawn.
+  - S5's field list predated a full read of `DESIGN.md` §1.2's `Policy` row; `a559816` aligned the
+    module with `policy_id`, `title`, `effect_kind`, `max_amount` (int), `currency`, `status`.
+  - Two errata against `DESIGN.md` came out of the invariant work and live in §1.4.1: "each returns
+    zero rows" is false for the count-shaped queries (I2, I3, I4a answer one row holding 0), and
+    Relate's parser rejects the `--` comment lines the document uses.
+  - Delegation: T3, T4's writer and T5 ran as workers; T1, T2, T4's CLI and the closure ran inline.
+    The context backstop fired at ~155k tokens, which is what moved the last three units out.
