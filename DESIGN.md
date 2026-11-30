@@ -383,12 +383,14 @@ reports one only when no authorizing rule both covers the effect and stays withi
 the failing rules in `policy_ids`, and treats a failing rule beside a succeeding one as no finding.
 R3-001 was the opposite: a covered decision came back `does_not_cover` because a second rule failed.
 
-Two of the five branches are structurally unreachable against today's builder: a rule of another
-kind, and an inactive rule, produce **no** `AUTHORIZES` edge at all, so they arrive as
-`UNSUPPORTED:no_policy`. That is what the `covers` decision in §1.4.1 intended — "no rule exists"
-and "a rule of this kind does not reach" are different facts, and silence must not be one of them.
-Both branches stay in the `CASE` as guards: if a future builder writes such an edge, the verdict is
-already correct.
+One of the five branches is structurally unreachable against today's builder: an inactive rule
+produces **no** `AUTHORIZES` edge at all, so it arrives as `UNSUPPORTED:no_policy`. That is what the
+`covers` decision in §1.4.1 intended — "no rule exists" and "a rule of this kind does not reach" are
+different facts, and silence must not be one of them. The branch stays in the `CASE` as a guard: if
+a future builder writes an edge for a rule that no longer authorizes, the verdict is already correct.
+A rule of another `effect_kind` cannot be reported as its own verdict at all, because the builder
+never writes that edge: a kind mismatch is the absence of a rule that speaks to the effect, not a
+branch that a guard would rescue.
 
 `UNSUPPORTED` means *nothing authorized this*; `VIOLATES` means *something authorized it and the
 effect exceeded what it allowed*. They are different findings and the report never merges them.

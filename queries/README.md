@@ -1,10 +1,10 @@
 # The three demonstration queries
 
-`DESIGN.md` §3 is the authority for these statements; this directory is their single home. The
-files below are what actually runs: `src/autopsy/queries.py` reads them, `tests/test_queries.py`
-executes them against the committed store, and M4's report renders their rows. Editing a statement
-here changes the design, the tests and the report at once, which is why there is no second copy
-anywhere.
+`DESIGN.md` §3 states these statements; this directory is their executable home. The files below are
+what actually runs: `src/autopsy/queries.py` reads them, `tests/test_queries.py` executes them
+against the committed store, and M4's report renders their rows. The design quotes the statements for
+a reader deciding what to build, so it holds a second *copy of the text*, never a second source: if
+the two ever disagree, the file here is the truth and the document is the defect to fix.
 
 | File | `DESIGN.md` | Question | Parameters |
 | --- | --- | --- | --- |
