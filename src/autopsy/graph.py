@@ -596,11 +596,20 @@ class _Builder:
 
     # -- policies ---------------------------------------------------------
     def apply_policies(self, policies: Sequence[Policy]) -> None:
-        """Materialize the declared rules and the verdict on each decision.
+        """Materialize the declared rules and whether each one reaches each decision.
 
         A policy is only written when a session read the chunk that states it:
         an unread chunk would make the `Policy` node unreachable from any
         `Session`, which is invariant I1 failing inside the build.
+
+        `covers` answers *scope*, not the ceiling (`DESIGN.md` §2.4): the edge
+        only exists between a policy and an effect of the same `effect_kind`, so
+        what remains to record is whether the units agree. An active rule of the
+        right kind whose amount breaches the ceiling is still covering — the
+        breach is `VIOLATES:amount_exceeds`, a separate finding that Q3 derives
+        from the two amounts. Folding the ceiling in here is what made that
+        branch unreachable, and it reported a violation as if nothing had
+        authorized the effect at all.
         """
         for policy in policies:
             if policy.chunk_id not in self.materialized:
@@ -622,19 +631,14 @@ class _Builder:
             if policy.status != "active":
                 continue
             for decision_id in sorted(self.effects_by_decision):
-                kind, amount, currency = self.effects_by_decision[decision_id]
+                kind, _, currency = self.effects_by_decision[decision_id]
                 if kind != policy.effect_kind:
                     continue
-                covers = (
-                    amount is not None
-                    and currency == policy.currency
-                    and amount <= policy.max_amount
-                )
                 self.acc.edge(
                     "AUTHORIZES",
                     policy_ref,
                     ("Decision", decision_id),
-                    covers=covers,
+                    covers=currency == policy.currency,
                 )
 
 

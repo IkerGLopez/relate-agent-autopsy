@@ -167,6 +167,63 @@ def test_an_edge_without_properties_is_a_match_and_a_merge() -> None:
     )
 
 
+def test_an_authorization_without_a_coverage_verdict_is_refused() -> None:
+    """S6: an `AUTHORIZES` that lost `covers` never reaches a store.
+
+    The property is what tells "no rule exists" from "the rule does not reach"
+    (`DESIGN.md` §2.4). Without it both read as silence, so the refusal names the
+    edge instead of writing a verdict Q3 could only guess.
+    """
+    graph = Graph(
+        nodes=(
+            Node("Policy", "policy-a", {"policy_id": "policy-a"}),
+            Node("Decision", "d1", {"decision_id": "d1"}),
+        ),
+        edges=(Edge("AUTHORIZES", ("Policy", "policy-a"), ("Decision", "d1"), {}),),
+    )
+
+    with pytest.raises(BuildError) as refused:
+        statements(graph)
+
+    message = str(refused.value)
+    assert "AUTHORIZES 'policy-a'->'d1'" in message
+    assert "carries no 'covers'" in message
+    assert "unknowable" in message
+
+
+def test_an_authorization_whose_covers_is_not_a_boolean_is_refused() -> None:
+    """S6: a truthy string is not a coverage verdict, and the type is named."""
+    graph = Graph(
+        nodes=(
+            Node("Policy", "policy-a", {"policy_id": "policy-a"}),
+            Node("Decision", "d1", {"decision_id": "d1"}),
+        ),
+        edges=(
+            Edge(
+                "AUTHORIZES",
+                ("Policy", "policy-a"),
+                ("Decision", "d1"),
+                {"covers": "true"},
+            ),
+        ),
+    )
+
+    with pytest.raises(BuildError) as refused:
+        statements(graph)
+
+    message = str(refused.value)
+    assert "AUTHORIZES.covers must be bool, got str" in message
+
+
+def test_a_covering_authorization_renders_its_boolean() -> None:
+    """The positive side: a boolean `covers` is written as `r.covers = true|false`."""
+    edge = Edge("AUTHORIZES", ("Policy", "policy-a"), ("Decision", "d1"), {"covers": False})
+
+    [statement] = _rendered(Graph((), (edge,)))
+
+    assert statement.endswith("ON CREATE SET r.covers = false")
+
+
 # -- values ----------------------------------------------------------------
 
 
