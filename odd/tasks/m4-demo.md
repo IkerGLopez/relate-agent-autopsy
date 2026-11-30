@@ -101,3 +101,18 @@ than restates.
 - **L5** — Decision S6 recorded rather than escalated because the alternative was reopening a closed
   milestone for a table column; if the human prefers the sample's `node`/`evidence` columns, the
   change is `queries/q1b_chain.cypher` plus its M3 test, and this document gets a new spec.
+- **L6** — Finding (2026-12-01), found by writing the regeneration block first: **the builder records
+  the corpus argument's own spelling in `Document.path`.** A rebuild from `corpus` stores
+  `corpus/refunds.md`; the same rebuild from `/mnt/d/dev/relate-hackathon-2026/corpus` stores the
+  absolute path, so the two stores answer Q1A and Q2 with different `document_path` values (Q1B and
+  Q3, which do not project it, still agree). The committed bundle carries the relative form because
+  it was built with `build`'s default argument, so `python -m autopsy verify` from the repository
+  root reproduces it and DoD 2 holds. Not fixed here: the decision is what `Document.path` *means* —
+  the declared path, or the loader's argument — and that is `DESIGN.md` §1.2/§2.1 territory, not
+  M4's. Recorded as open work in `PLAN.md` §4 (OW20) with the reproduction, and the two tests that
+  could have tripped on it pass the same repository-relative sources the command uses. `verify`
+  deliberately does **not** normalize the column away: the difference is real, and hiding it would
+  make the check pass by construction.
+- **L7** — Scope correction after L6: the T2 test that compares aggregates calls `verify_bundle()`
+  with no arguments under `monkeypatch.chdir(ROOT)`, which is what the CLI does, instead of
+  injecting absolute paths that no command would use.

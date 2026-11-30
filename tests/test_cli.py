@@ -1,11 +1,11 @@
-"""The command surface: two working commands, one honest stub.
+"""The command surface: three working commands.
 
 The CLI is what a judge types, so its two promises are pinned here: `build`
 writes the store and prints the counts a reader can check against `relate info`,
 and it fails with code 1 and a nameable reason instead of writing half a store.
-`demo` reports on the committed store and its own behaviour is pinned in
-`tests/test_report.py`. `verify` keeps exiting 3 until its milestone, because a
-stub that returns 0 would be indistinguishable from success (constitution §VII).
+The behaviour of `demo` and `verify` is pinned where their rules live
+(`tests/test_report.py`, `tests/test_verify.py`); this module only checks that
+the surface is complete and announces itself honestly.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from autopsy.__main__ import EXIT_NOT_IMPLEMENTED, main
+from autopsy.__main__ import main
 from autopsy.store import RelateNotFound, locate_binary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +32,18 @@ def _relate_available() -> bool:
 needs_relate = pytest.mark.skipif(
     not _relate_available(), reason="the relate binary is not available here"
 )
+
+
+def test_help_names_every_command(capsys: pytest.CaptureFixture[str]) -> None:
+    # Three commands, all implemented as of M4; M5 quotes these names in the README.
+    with pytest.raises(SystemExit) as raised:
+        main(["--help"])
+
+    assert raised.value.code == 0
+    printed = capsys.readouterr().out
+    for command in ("build", "demo", "verify"):
+        assert command in printed
+    assert "not implemented" not in printed
 
 
 def test_help_names_every_build_option(capsys: pytest.CaptureFixture[str]) -> None:
@@ -57,15 +69,6 @@ def test_a_missing_trace_directory_is_a_failure_and_writes_nothing(
     printed = capsys.readouterr().err
     assert "absent" in printed
     assert "Nothing was written" in printed
-
-
-def test_verify_still_declares_itself_unimplemented(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    # `demo` moved out of this test at M4; returning 0 for `verify` before it compares anything
-    # would be indistinguishable from a green check (constitution §VII).
-    assert main(["verify"]) == EXIT_NOT_IMPLEMENTED
-    assert "not implemented yet" in capsys.readouterr().err
 
 
 @needs_relate

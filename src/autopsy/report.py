@@ -347,7 +347,7 @@ def relate_version(binary: str | Path | None = None) -> str:
     return first.removeprefix("Relate ").strip()
 
 
-def _provenance(path: Path, binary: str | Path | None) -> dict[str, Any]:
+def provenance(path: Path, binary: str | Path | None) -> dict[str, Any]:
     """One ``relate info`` call, validated once: layout, format and counts a header can quote."""
     details = info(path, binary=binary)
     layout = details.get("layout")
@@ -413,7 +413,7 @@ def render_header(
 ) -> str:
     """The provenance block: what was opened, hashed, counted and with which versions."""
     path = Path(store)
-    counted = _provenance(path, binary)
+    counted = provenance(path, binary)
     committed = _trace_files(traces)
     strategy, k = declared_retrieval(traces)
     lines = [
