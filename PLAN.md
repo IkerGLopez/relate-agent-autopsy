@@ -83,6 +83,11 @@ reader can judge whether they still hold.
 | D11 | **Branch per milestone; Conventional Commit messages; work-unit sized commits; no push.** | Keeps each milestone reviewable in isolation and keeps the remote untouched until the human decides (§4). | Low. |
 | D12 | **The builder reaches Relate through exactly one seam (`store.py`) over the `relate` CLI; the `relate-db` Python package is neither installed nor a dependency.** | The Python library is absent today and the CLI surface is already verified (`DESIGN.md` §0); one seam keeps the store code testable and the dependency count at two. Closes R1/OW4, so M2 is not blocked. | Low — the seam is one module; a binding could replace its body without touching callers. |
 
+| D13 | **`Policy` nodes come from `policies/policies.json`: declared, never parsed out of prose, and bound to the chunk's `text_sha256`.** | `DESIGN.md` §4.3's step taxonomy has no policy step, so the rule needs a source; declaring it is mechanical, and the digest makes a document edit fail the build instead of leaving a rule out of date in silence. | Low — one file, one module. |
+| D14 | **`Entity` and `MENTIONS` derive mechanically from `effect.target_ref`.** | The effect already names the affected thing, so deriving it costs no `trace_version` bump — exactly what R10 exists to prevent. | Low. |
+| D15 | **Embeddings (§6.3) land in M2, not M3.** | The vector index is part of the declared store; an empty index would carry an unexercised design section into the next milestone. | Low. |
+| D16 | **`AUTHORIZES.covers` and `Policy.currency` are M2's two schema additions.** | Without `covers`, "no rule exists" and "the rule does not reach" are the same absence and Q3 answers half its question; without `currency`, a ceiling is unitless. | Low — two properties. |
+
 Decisions taken unilaterally because they do not change the outcome:
 
 - **Dependencies stay minimal:** `scikit-learn` (which brings `numpy`) and `pytest`. The Relate
@@ -219,6 +224,47 @@ structural-invariant tests.
 3. Two consecutive builds produce identical normalized query results (determinism check, per §2).
 4. An `INFLUENCED` edge with no mechanical basis is rejected by the builder, with a test proving the rejection.
 
+**Status at close (2026-11-30): closed.** Deliverables, each naming the commit that holds it:
+- [x] `policies/policies.json` and `src/autopsy/policies.py` — declared rules, digest-verified
+      against the corpus — `18dad72`, aligned with §1.2's `Policy` properties in `a559816`.
+- [x] `src/autopsy/graph.py` — the ten labels, the thirteen types, the frozen derivation rules and
+      the provenance rejection — `bee9ff7`.
+- [x] `src/autopsy/embed.py` — TF-IDF and a seeded 128-dimension projection — `b2ebfae`.
+- [x] `src/autopsy/build.py`, the seam's `execute`/`clone`/`counts`, and the `build` CLI with its four
+      flags — `2aea33e`, `8a38af8`.
+- [x] `tests/test_invariants.py` — I1–I6, D1, D2 and the determinism probe — `b41d741`.
+- [x] `store/autopsy.rl` committed, built from the committed traces — `894b893`.
+
+Decisions taken with the human this milestone: D13–D16. Rules the builder had to pick, recorded in
+`DESIGN.md` §1.4.1: the witnessing step is the `model_call` immediately preceding a decision; `READ`
+comes from `returns[]` with `ordinal` as the earliest retrieval step; `RETURNED` copies the four
+scores the trace records; `Entity` splits `effect.target_ref`; chunk offsets come from the 400/80
+stride.
+
+DoD 1–4, as observed in the project venv on this machine (WSL2, Python 3.12.3, `relate` v1.3.0):
+1. `uv run python -m autopsy build` exits 0 and prints `store/autopsy.rl: 27 nodes (2 Chunk, 3
+   Decision, 2 Document, 3 Effect, 3 Entity, 1 Policy, 3 Retrieval, 3 Session, 3 Task, 4 ToolCall),
+   34 edges`; `relate info -d store/autopsy.rl --json` agrees: `node_count` 27, `rel_count` 34,
+   twelve indexes, ten unique constraints, 49152 bytes, `"layout":"bundle"`.
+2. `uv run pytest -q tests/test_invariants.py` → 13 passed. Each invariant answers what the design
+   says it should, the fixture asserts the 27/34 counts before any invariant runs, and I4b is shown
+   to be a real check by planting an influence edge the builder refuses: 34 → 35 relationships, I4b
+   names exactly that row (`d1`, `shipping-faq#0`, `s1`) and I4a/I4c stay green.
+3. Two builds into two temporary bundles answer the whole normalised probe identically — per-label
+   counts, per-type counts, all eight invariant queries, per-session step counts — while the two
+   bundles' bytes differ, which is why §2 makes query-result equality the assertion.
+4. A trace whose `context_chunk_ids` names a chunk that session never retrieved aborts the build with
+   `chunk 'doc-poison#1' is claimed as evidence but s1 never retrieved it`. A cited marker absent
+   from the sidecar, a drifted `returns[]` digest, an effect whose decision was not declared first
+   and a retry that does not join two calls do the same, each with its own test in
+   `tests/test_graph.py`.
+
+**Left unverified, deliberately.** Whether the committed bundle is the one the committed traces
+regenerate: `autopsy verify` is M4, and byte equality is not the assertion (§2). The `cited` witness
+has a positive test on a synthetic trace, but no committed trace carries a citation. The vector
+index is dimensionally correct and discriminatively useless on six chunks (R4). And the usefulness
+of the graph — Q1 to Q3 — is M3.
+
 ### M3 — The three demonstration queries
 **Window:** Wed 2 Dec → Thu 3 Dec · **Branch:** `feat/m3-queries` · **Depends on:** M2.
 
@@ -310,7 +356,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW5 | Verify `relate` v1.3.0 store create/query/vector-index surface | **done** | agent | Satisfied by the probe table in `DESIGN.md` §0, where every row carries its command and its observed result. |
 | OW6 | `DESIGN.md` | **done** | human + agent | `84d00d5`, and it covers the seven points of §7. Closed by decision A (2026-11-26, §8 L7): the document keeps `status: proposed` and is accepted section by section as each milestone validates it against a real store (§1/§3 in M2–M3, §4 in M1). |
 | OW7 | Trace format, three traces, sanitizer | **done** | agent | M1, closed 2026-11-28: `b6a6df5` (contract), `4f259ee` (sanitizer), `0e8af56` (corpus + chunker), `8803376` (three traces + sidecars). |
-| OW8 | Graph builder + structural invariants | pending | agent | M2. |
+| OW8 | Graph builder + structural invariants | **done** | agent | M2, closed 2026-11-30: `18dad72`, `a559816`, `bee9ff7`, `b2ebfae`, `2aea33e`, `8a38af8`, `b41d741`, `894b893` (the committed store). The two schema additions and two design errata are recorded in `DESIGN.md` §1.4.1. |
 | OW9 | Three demonstration queries | pending | agent | M3. |
 | OW10 | `demo` and `verify` subcommands | pending | agent | M4. |
 | OW11 | Judge-facing `README.md` + `.env.example` | pending | agent | M5 for the README half. The contract file landed on `chore/m0-foundations`: content written by the agent, placed and staged by the human author because the harness guard denies that path to agent tools (§8 L6). |
@@ -330,9 +376,9 @@ Nothing below is currently `implemented`: no store exists yet.
 
 | Principle | Status | Justification |
 | --- | --- | --- |
-| **I. The Graph Is the Deliverable** | pending | Becomes implemented at M2 + M4 + M5: every claim in README maps to one of the three queries against the committed `store/autopsy.rl`, and `autopsy verify` checks it. |
-| **II. Mechanical Provenance, Never Inferred Intent** | pending | Becomes implemented at M2: `INFLUENCED` edges carry only the observed marker (chunk present in context, or cited marker); the builder rejects an edge with no mechanical basis and a test proves the rejection. |
-| **III. One Store, Shared Identity** | pending | Becomes implemented at M2 and verified at M3: a single `store/autopsy.rl`, and the fan-out query crosses session boundaries on shared document nodes. |
+| **I. The Graph Is the Deliverable** | pending | Half implemented at M2: one committed `store/autopsy.rl` exists and `build` regenerates it. What still makes the principle true is M5 mapping every README claim to a query and M4's `autopsy verify`. |
+| **II. Mechanical Provenance, Never Inferred Intent** | implemented at M2 | `INFLUENCED` carries only the two closed observations of §2.3, and every candidate that cannot be traced to one aborts the build with a named reason (`tests/test_graph.py`). |
+| **III. One Store, Shared Identity** | pending | Shared identity is implemented and asserted at M2 — `doc-poison#0` is one node read by two sessions, I5 green — but the cross-session query that makes the principle visible is M3. |
 | **IV. Replay Without Secrets or Network** | pending | Becomes implemented at M4/M5: the demo, the three queries and every check run from committed traces and the committed store, with no API key and no network. The optional live producer does not exist in this scope and is declared as a gap, not concealed (D2). |
 | **V. Retry the Plumbing, Fail Fast on Logic** | pending | Partially reachable and partially reached at M1: the retry half is demonstrated — session 3 records a failed call, its error and the retry as four distinct steps, so the store will show one node per attempt. The logic-failure-aborts half is **not** demonstrated and stays unverified: a `step_type` violation aborts the session per `DESIGN.md` §4.4, and no curated session carries that abort. |
 | **VI. No Secrets, No Personal Data** | implemented at M1 | Sanitizer with a failing-then-passing test (`tests/test_sanitize.py`), enforced on read by `load_trace`; `.env.example` is the only secrets artefact; `grep` over `traces/` and `corpus/` returns no match (recorded in §3 M1). Token/step caps remain `not applicable`: the traces are replay fixtures and the live path is out of scope. |
@@ -528,3 +574,37 @@ This plan deliberately says nothing about:
   both behave: the runbook states a ceiling, the FAQ states no rule); and the abort half of §V, which
   no session exercises. The live path stays out of scope, so the traces are replay fixtures and the
   `model` field says so.
+
+- **L9 (2026-11-30)** — Human's request, verbatim: *"Vamos a ir con M2. Dime qué se va a hacer y cómo
+  se va a hacer."* Answered read-only first; the four decisions then arrived verbatim as *"1a, 2a,
+  3a, 4a"* (D13, D14, D15, narrative-first) and *"A · grabar el veredicto en la flecha"* (D16), after
+  the human asked *"Dime qué debo decidir y explícamelo en humano."* Branch
+  `feat/m2-graph-builder`; eight local commits, nothing pushed. Closed.
+
+  **What landed**, one reviewable unit per commit: `18dad72` (declared policies, digest-bound),
+  `a559816` (aligned to §1.2's `Policy` properties), `bee9ff7` (the graph model and its provenance
+  rules), `b2ebfae` (the 128-dimension projection), `2aea33e` (the writer and the seam's `execute`,
+  `clone`, `counts`), `8a38af8` (the `build` CLI), `b41d741` (invariants and determinism),
+  `894b893` (the committed store).
+
+  **Two corrections to claims made earlier in the session**, recorded because the wrong version was
+  written down before it was checked. The feature document first said `RETURNED` would carry no
+  `score`/`lexical`/`vector`; a filtered read of the traces produced that, while `traces.py` requires
+  all four and the committed traces hold them, so the rule copies them and the declared gap is
+  withdrawn. And `Policy`'s field list was written before §1.2's row was read in full; `a559816`
+  aligned it.
+
+  **Two errata against `DESIGN.md`**, both found by making the invariants run: "each returns zero
+  rows" is false for the three count-shaped queries (I2, I3, I4a answer one row holding `0`), and
+  Relate's parser rejects the `--` comment lines the document uses. Both are recorded in §1.4.1 with
+  the tests that observed them.
+
+  **Process, recorded because it is not visible in the diff.** T3, T4's writer and T5 ran as workers;
+  T1, T2, T4's CLI and this closure ran inline. The context backstop fired at ~155k tokens, which is
+  what moved the last three units out. One worker found the honest limit of its own unit
+  (`TruncatedSVD` cannot exceed the matrix rank, so six chunks yield six columns zero-padded to 128)
+  and reported it rather than quietly changing the declared dimension.
+
+  **Not verified, deliberately.** The committed bundle against a fresh regeneration (M4's `verify`),
+  the positive `cited` witness on a committed trace (no trace carries a citation), the usefulness of
+  the graph (M3), and the vector index as anything other than dimensionally correct (R4).

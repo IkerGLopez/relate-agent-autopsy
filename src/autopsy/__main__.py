@@ -4,10 +4,10 @@ Three commands are the whole public surface (PLAN §2): ``build`` (traces ->
 store), ``demo`` (run the three queries and print the report), ``verify``
 (rebuild into a temporary store and compare normalized query results).
 
-They are stubs today. A stub here is not a placeholder that pretends: each one
-prints why it cannot run yet, names the milestone that implements it, and
-exits with a non-zero code, so no caller, script or judge can mistake "nothing
-happened" for success (constitution §VII).
+``build`` works as of M2. The other two are still stubs, and a stub here is not a
+placeholder that pretends: each one prints why it cannot run yet, names the
+milestone that implements it, and exits with a non-zero code, so no caller,
+script or judge can mistake "nothing happened" for success (constitution §VII).
 """
 
 from __future__ import annotations
@@ -16,13 +16,34 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from autopsy.build import BuildError, build_store
+from autopsy.corpus import CorpusError
+from autopsy.graph import GraphError
+from autopsy.policies import PolicyError
+from autopsy.store import RelateError, RelateNotFound
+from autopsy.traces import TraceError
+
 PROGRAM = "python -m autopsy"
 
 # Distinct from 1 (a real failure) and from 2 (argparse usage error): "this
 # command exists, it is simply not built yet".
 EXIT_NOT_IMPLEMENTED = 3
+EXIT_FAILURE = 1
 
 _NOT_IMPLEMENTED_HELP = " (not implemented yet: exits %d)" % EXIT_NOT_IMPLEMENTED
+
+#: Every failure the build can raise on purpose, so one handler can report them
+#: on stderr and still exit 1: a rejected trace, a rejected corpus, a rejected
+#: rule, a refused statement, and a missing or failing ``relate`` binary.
+_BUILD_FAILURES = (
+    TraceError,
+    CorpusError,
+    GraphError,
+    PolicyError,
+    BuildError,
+    RelateNotFound,
+    RelateError,
+)
 
 
 def _pending(command: str, milestone: str, detail: str) -> int:
@@ -32,14 +53,16 @@ def _pending(command: str, milestone: str, detail: str) -> int:
     return EXIT_NOT_IMPLEMENTED
 
 
-def build(_: argparse.Namespace) -> int:
+def build(args: argparse.Namespace) -> int:
     """Materialize the committed traces into ``store/autopsy.rl``."""
-    return _pending(
-        "build",
-        "M2, graph builder",
-        "Nothing was written: there are no traces (M1) and store/autopsy.rl does not exist.",
-    )
-
+    try:
+        graph = build_store(args.traces, args.corpus, args.policies, args.out)
+    except _BUILD_FAILURES as error:
+        print(f"{PROGRAM} build: {error}", file=sys.stderr)
+        print(f"Nothing was written to {args.out}.", file=sys.stderr)
+        return EXIT_FAILURE
+    print(f"{args.out}: {graph.summary()}")
+    return 0
 
 def demo(_: argparse.Namespace) -> int:
     """Run the three demonstration queries and print the Markdown report."""
@@ -67,8 +90,36 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subcommands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
 
+    build_parser_ = subcommands.add_parser(
+        "build", help="materialize the committed traces into store/autopsy.rl"
+    )
+    build_parser_.add_argument(
+        "--traces",
+        default="traces",
+        metavar="DIR",
+        help="directory of trace files (default: traces)",
+    )
+    build_parser_.add_argument(
+        "--corpus",
+        default="corpus",
+        metavar="DIR",
+        help="directory of corpus documents (default: corpus)",
+    )
+    build_parser_.add_argument(
+        "--policies",
+        default="policies/policies.json",
+        metavar="FILE",
+        help="declared policies, digest-bound to the corpus (default: policies/policies.json)",
+    )
+    build_parser_.add_argument(
+        "--out",
+        default="store/autopsy.rl",
+        metavar="FILE",
+        help="bundle to write, replacing any previous one (default: store/autopsy.rl)",
+    )
+    build_parser_.set_defaults(handler=build)
+
     for name, handler, help_text in (
-        ("build", build, "materialize the committed traces into store/autopsy.rl"),
         ("demo", demo, "run the three demonstration queries and print the report"),
         ("verify", verify, "rebuild and compare against the committed store"),
     ):
