@@ -211,7 +211,7 @@ def test_verify_sees_a_trace_path_recorded_from_a_differently_spelled_root(
     )
 
 
-def test_normalization_removes_order_and_nothing_else() -> None:
+def test_normalization_removes_order_only_where_a_set_was_declared() -> None:
     # §6.5: row order and the order inside a `collect(DISTINCT …)` cell are not part of an answer.
     left: list[dict[str, Any]] = [
         {"session_id": "s1", "sessions": ["s2", "s1"], "count": 2},
@@ -222,7 +222,62 @@ def test_normalization_removes_order_and_nothing_else() -> None:
         {"count": 2, "sessions": ["s1", "s2"], "session_id": "s1"},
     ]
 
-    assert verify.normalize_rows(left) == verify.normalize_rows(right)
+    assert verify.normalize_rows(left, ("sessions",)) == verify.normalize_rows(
+        right, ("sessions",)
+    )
+
+
+def test_normalization_keeps_the_order_of_a_path() -> None:
+    # R3-001, and the reason `unordered` is a declaration rather than "every list": Q1B's `chain`
+    # and `edges` *are* the causal path, so two stores that reorder it answer differently. Sorting
+    # every list made `verify` report that as equal.
+    left = [{"session_id": "s1", "chain": ["Session", "Chunk", "Decision"]}]
+    right = [{"session_id": "s1", "chain": ["Chunk", "Session", "Decision"]}]
+
+    assert verify.normalize_rows(left) != verify.normalize_rows(right)
+
+
+def test_only_the_columns_that_are_sets_are_declared_unordered() -> None:
+    # The declaration lives with the columns, so the renderer and the check cannot disagree about
+    # which cells are sets. Q1B declares none: its lists are ordered by definition.
+    declared = {block.name: block.unordered for section in report.SECTIONS for block in section.blocks}
+
+    assert declared == {
+        "q1a_evidence": ("read_in_sessions",),
+        "q1b_chain": (),
+        "q2_fanout": ("sessions",),
+        "q3_uncovered": ("policy_ids",),
+    }
+
+
+def test_the_pinned_binary_reaches_every_store_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    # R4-BINARY-IGNORED: `verify_bundle(binary=…)` used it for `relate info`, the rebuild and the
+    # counts, then compared the four statements through the default binary — so a caller pinning an
+    # engine could get a verdict computed by a different one. The seam is replaced here so the
+    # forwarding is what the test observes, with no engine involved.
+    seen: list[object] = []
+
+    def record_run(name: str, store: object, params: object = None, **kwargs: object):
+        seen.append(kwargs.get("binary"))
+        return []
+
+    def record_statement(store: object, statement: str, **kwargs: object):
+        seen.append(kwargs.get("binary"))
+        return []
+
+    monkeypatch.setattr(verify.queries, "run", record_run)
+    monkeypatch.setattr(verify, "run_statement", record_statement)
+    monkeypatch.setattr(verify, "build_store", lambda *a, **k: None)
+    monkeypatch.setattr(verify, "counts", lambda *a, **k: {"nodes": 0, "relationships": 0})
+    monkeypatch.setattr(
+        verify.report, "provenance", lambda *a, **k: {"nodes": 0, "relationships": 0}
+    )
+
+    result = verify.verify_bundle(binary="pinned-relate")
+
+    assert result.equal
+    assert seen and all(binary == "pinned-relate" for binary in seen), seen
+    assert len(seen) == 2 + 2 * sum(len(section.blocks) for section in report.SECTIONS)
 
 
 def test_normalization_keeps_every_real_difference() -> None:

@@ -74,44 +74,70 @@ def json_canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def normalize_rows(rows: Iterable[Mapping[str, Any]]) -> list[str]:
+def normalize_rows(
+    rows: Iterable[Mapping[str, Any]], unordered: Iterable[str] = ()
+) -> list[str]:
     """One statement's rows in the only form two stores can be compared by.
 
-    A list-valued cell is sorted because `collect(DISTINCT …)` returns whatever order the engine
-    produced (observed: `["s2","s1"]`); the rows themselves are sorted for the same reason. Values,
-    keys and row counts are untouched, which is the part of the answer that matters.
+    Two things are removed, and exactly two:
+
+    - **row order**, because the statement's `ORDER BY` is not what the answer means;
+    - **the order inside a cell declared `unordered`**, because `collect(DISTINCT …)` returns
+      whatever order the engine produced (observed: `["s2","s1"]`).
+
+    Every other list is left as it arrived. A path's `chain` and `edges` are ordered: sorting them
+    would report a reordered causal path as equal, which is the one thing a regeneration check must
+    never do (review finding R3-001). Which cells are sets is declared by the report's own column
+    data, so this function and the renderer cannot disagree about it.
     """
+    sets = set(unordered)
     normalized: list[str] = []
     for row in rows:
         ordered = {
-            key: (sorted(value, key=str) if isinstance(value, list) else value)
+            key: (
+                sorted(value, key=str)
+                if key in sets and isinstance(value, list)
+                else value
+            )
             for key, value in sorted(row.items())
         }
         normalized.append(json_canonical(ordered))
     return sorted(normalized)
 
 
+def _projection(
+    rows: list[dict[str, Any]], name: str, unordered: frozenset[str]
+) -> list[str]:
+    """One column's values, in the same order rule `normalize_rows` uses for that column."""
+    values = [json_canonical(row.get(name)) for row in rows]
+    return sorted(values) if name in unordered else values
+
+
 def _differing_fields(
-    committed: list[dict[str, Any]], rebuilt: list[dict[str, Any]]
+    committed: list[dict[str, Any]],
+    rebuilt: list[dict[str, Any]],
+    unordered: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Which projected fields disagree, compared one column at a time.
 
-    Per column rather than per row because rows have no stable key to align on: a `collect(DISTINCT
-    …)` cell is a set, and an added row shifts every index. Projecting a column to a sorted list of
-    its canonical values asks the question the reader asks — *which field changed?* — without
-    pretending the rows are aligned.
+    Per column rather than per row because rows have no stable key to align on: an added row shifts
+    every index, and then every column would look wrong. The order rule is the same one the
+    comparison uses — sorted only where the engine returned a set — so this can neither hide a
+    difference the check found nor invent one it did not.
     """
     names = sorted({key for row in (*committed, *rebuilt) for key in row})
     return [
         name
         for name in names
-        if sorted(json_canonical(row.get(name)) for row in committed)
-        != sorted(json_canonical(row.get(name)) for row in rebuilt)
+        if _projection(committed, name, unordered) != _projection(rebuilt, name, unordered)
     ]
 
 
 def _difference(
-    what: str, committed: list[dict[str, Any]], rebuilt: list[dict[str, Any]]
+    what: str,
+    committed: list[dict[str, Any]],
+    rebuilt: list[dict[str, Any]],
+    unordered: frozenset[str] = frozenset(),
 ) -> str:
     """One difference, naming the fields that disagree when they can be named.
 
@@ -119,7 +145,11 @@ def _difference(
     two answers of the same size that differ only in `document_path` are a different thing from a
     lost row (OW20 in `PLAN.md` §4).
     """
-    fields = _differing_fields(committed, rebuilt)
+    fields = (
+        _differing_fields(committed, rebuilt, unordered)
+        if len(committed) == len(rebuilt)
+        else []
+    )
     subject = ", ".join(fields) if fields else "the answers"
     verb = "differs" if len(fields) == 1 else "differ"
     return (
@@ -128,15 +158,17 @@ def _difference(
     )
 
 
-def _statement_differences(store: Path, rebuilt: Path) -> list[str]:
+def _statement_differences(
+    store: Path, rebuilt: Path, binary: str | Path | None = None
+) -> list[str]:
     """Compare every statement the demo runs, one at a time, and name what disagrees.
 
     The demo's statements come first, then the one comparison that is `verify`'s own: a difference
     in what the build recorded about its sources is still a different store.
     """
     differences: list[str] = []
-    committed_provenance = run_statement(store, SESSION_PROVENANCE)
-    rebuilt_provenance = run_statement(rebuilt, SESSION_PROVENANCE)
+    committed_provenance = run_statement(store, SESSION_PROVENANCE, binary=binary)
+    rebuilt_provenance = run_statement(rebuilt, SESSION_PROVENANCE, binary=binary)
     if normalize_rows(committed_provenance) != normalize_rows(rebuilt_provenance):
         differences.append(
             _difference("session provenance", committed_provenance, rebuilt_provenance)
@@ -144,11 +176,14 @@ def _statement_differences(store: Path, rebuilt: Path) -> list[str]:
     for section in report.SECTIONS:
         for block in section.blocks:
             params = dict(block.params)
-            committed_rows = queries.run(block.name, store, params)
-            rebuilt_rows = queries.run(block.name, rebuilt, params)
-            if normalize_rows(committed_rows) == normalize_rows(rebuilt_rows):
+            committed_rows = queries.run(block.name, store, params, binary=binary)
+            rebuilt_rows = queries.run(block.name, rebuilt, params, binary=binary)
+            unordered = frozenset(block.unordered)
+            if normalize_rows(committed_rows, unordered) == normalize_rows(rebuilt_rows, unordered):
                 continue
-            differences.append(_difference(block.name, committed_rows, rebuilt_rows))
+            differences.append(
+                _difference(block.name, committed_rows, rebuilt_rows, unordered)
+            )
     return differences
 
 
@@ -185,7 +220,7 @@ def verify_bundle(
         build_store(traces, corpus, policies, rebuilt_path, binary=binary)
         rebuilt_counts = counts(rebuilt_path, binary=binary)
         differences = _count_difference(committed_counts, rebuilt_counts)
-        differences.extend(_statement_differences(path, rebuilt_path))
+        differences.extend(_statement_differences(path, rebuilt_path, binary))
 
     return Verification(
         store=path,

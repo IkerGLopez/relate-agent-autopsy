@@ -168,6 +168,12 @@ class Block:
     caption: str | None = None
     columns: tuple[Column, ...] = ()
     reading: str = ""
+    #: The fields whose value is a set on the engine side (`collect(DISTINCT …)`), declared once
+    #: because two consumers need the same answer: the renderer sorts them for display, and
+    #: `autopsy.verify` may sort exactly these and no others. A path's `chain` and `edges` are
+    #: **not** here: their order is the traversal, and normalizing it away would report a
+    #: reordered causal path as equal (review finding R3-001).
+    unordered: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -193,6 +199,7 @@ SECTIONS: tuple[Section, ...] = (
                     "`decision d1 (refund)` — the chunks that were in context, "
                     "and where they came from."
                 ),
+                unordered=("read_in_sessions",),
                 columns=(
                     Column("chunk", _chunk),
                     Column("document", _document_path),
@@ -234,6 +241,7 @@ SECTIONS: tuple[Section, ...] = (
                     "`document doc-poison` — every session that read it, "
                     "and what its chunks influenced."
                 ),
+                unordered=("sessions",),
                 columns=(
                     Column("document", _document_id),
                     Column("path", _document_path),
@@ -257,6 +265,7 @@ SECTIONS: tuple[Section, ...] = (
                     "Every decision whose effect no active policy reaches or covers "
                     "(`DESIGN.md` §2.4)."
                 ),
+                unordered=("policy_ids",),
                 columns=(
                     Column("decision", lambda row: _text(row.get("decision_id"))),
                     Column("action", lambda row: _text(row.get("action"))),
