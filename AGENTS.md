@@ -30,6 +30,9 @@ src/autopsy/traces.py       the trace_version contract, validated before any bui
 src/autopsy/sanitize.py     the field-level sanitizer of DESIGN.md §4.5 (M1)
 src/autopsy/corpus.py       front matter, 400/80 chunking and the text_sha256 a trace asserts (M1)
 src/autopsy/policies.py     the declared rules, bound to the chunk that states them (M2)
+src/autopsy/graph.py        the graph model: labels, edges, provenance rules (M2)
+src/autopsy/embed.py        TF-IDF + seeded SVD, the 128-dim vector space (M2)
+src/autopsy/build.py        DDL, statements and the writer that produces the bundle (M2)
 tests/                      pytest suite, mirroring src/, one behaviour per test
 corpus/                     the demo documents as Markdown; the single home of their text
 policies/                   the rules as data, one entry per Policy node (M2)
@@ -53,8 +56,11 @@ uv sync                        # create .venv/ and install uv.lock exactly
 uv sync --frozen               # same, refusing to re-resolve (what CI runs)
 uv run pytest                  # the suite, inside the venv
 uv run python -m autopsy --help
-uv run python -m autopsy build # stubs until M2/M4: exit 3 and say so
-uv add <package>==<version>    # the only way to add a dependency; never pip install
+uv run python -m autopsy build  # traces/ + corpus/ + policies/ -> store/autopsy.rl; prints the counts
+uv run python -m autopsy build --traces traces --corpus corpus \
+    --policies policies/policies.json --out store/autopsy.rl   # every path is a flag
+uv run python -m autopsy demo   # stubs until M4: exit 3 and say so
+uv add <package>==<version>     # the only way to add a dependency; never pip install
 ```
 
 Invoking the Relate CLI by hand (it is not on `PATH`):
