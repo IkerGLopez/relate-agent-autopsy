@@ -95,6 +95,27 @@ I5_IDENTITY_KEYS = (
 I6_ONE_EFFECT = """MATCH (d:Decision) OPTIONAL MATCH (d)-[:PRODUCED]->(e:Effect)
 WITH d, count(e) AS n WHERE n <> 1 RETURN d.decision_id AS id, n"""
 
+#: I7 and I8 are M3's additions, not `DESIGN.md` §3 originals: the coverage
+#: verdict moved into `covers`, so the property needs the two guarantees the
+#: verdict relies on. I7 is deliberately **one-directional** — `covers: true`
+#: implies a compatible kind; the converse is not asserted, because a finer rule
+#: ("refunds of web orders only") answers `covers: false` for an effect of the
+#: same kind, and an invariant that demanded equivalence would forbid that rule.
+I7_COVERS_IMPLIES_KIND = """MATCH (p:Policy)-[a:AUTHORIZES]->(d:Decision)
+MATCH (d)-[:PRODUCED]->(e:Effect)
+WHERE a.covers = true AND p.effect_kind <> e.kind
+RETURN p.policy_id AS policy, p.effect_kind AS policy_kind,
+       d.decision_id AS decision, e.kind AS effect_kind"""
+
+#: I8: no `AUTHORIZES` edge reaches a store without its verdict (`DESIGN.md`
+#: §2.4). `build._edge_statement` refuses it first; this asserts the refusal held.
+I8_COVERS_PRESENT = """MATCH (p:Policy)-[a:AUTHORIZES]->(d:Decision)
+WHERE a.covers IS NULL RETURN count(*) AS missing_covers"""
+
+#: The number of authorizations the committed artefacts produce, so I8's zero is
+#: a fact about a populated set rather than about an empty one.
+AUTHORIZES_TOTAL = "MATCH (p:Policy)-[a:AUTHORIZES]->(d:Decision) RETURN count(*) AS n"
+
 D1_RETRY = """MATCH (t:Task)-[:CALLED]->(c:ToolCall)
 OPTIONAL MATCH (c)-[:RETRIED_AS]->(next:ToolCall)
 RETURN t.task_id AS task, c.call_id AS call_id, c.attempt AS attempt,
@@ -133,6 +154,8 @@ INVARIANTS: dict[str, tuple[str, ...]] = {
     "I4c": (I4C_WITNESS_SESSION,),
     "I5": I5_IDENTITY_KEYS,
     "I6": (I6_ONE_EFFECT,),
+    "I7": (I7_COVERS_IMPLIES_KIND,),
+    "I8": (I8_COVERS_PRESENT,),
 }
 
 
@@ -228,6 +251,22 @@ def test_i5_shared_nodes_exist_once_per_identity_key(store: Path) -> None:
 def test_i6_every_decision_produced_exactly_one_effect(store: Path) -> None:
     """I6: exactly one effect per decision — neither zero nor two."""
     assert query(store, I6_ONE_EFFECT) == []
+
+
+def test_i7_a_covering_policy_reaches_a_compatible_effect_kind(store: Path) -> None:
+    """I7: `covers: true` implies the kinds agree — and only that direction.
+
+    One-directional on purpose (S6): a same-kind effect may legitimately come back
+    `covers: false` from a finer rule, so asserting the converse would make the
+    store unable to express one.
+    """
+    assert query(store, I7_COVERS_IMPLIES_KIND) == []
+
+
+def test_i8_every_authorization_records_a_coverage_verdict(store: Path) -> None:
+    """I8: the two authorizations of the committed store both carry a boolean."""
+    assert query(store, AUTHORIZES_TOTAL) == [{"n": 2}]
+    assert query(store, I8_COVERS_PRESENT) == [{"missing_covers": 0}]
 
 
 # -- D1 and D2: what the demo shows ----------------------------------------

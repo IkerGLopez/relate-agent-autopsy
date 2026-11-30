@@ -1,0 +1,43 @@
+# The three demonstration queries
+
+`DESIGN.md` §3 is the authority for these statements; this directory is their single home. The
+files below are what actually runs: `src/autopsy/queries.py` reads them, `tests/test_queries.py`
+executes them against the committed store, and M4's report renders their rows. Editing a statement
+here changes the design, the tests and the report at once, which is why there is no second copy
+anywhere.
+
+| File | `DESIGN.md` | Question | Parameters |
+| --- | --- | --- | --- |
+| `q1a_evidence.cypher` | Q1A | Which evidence stands behind one decision? | `decision_id` |
+| `q1b_chain.cypher` | Q1B | What is the same answer as one ordered path? | `decision_id` |
+| `q2_fanout.cypher` | Q2 | Which sessions share a poisoned document? | `document_id` |
+| `q3_uncovered.cypher` | Q3 | Which decisions have no valid policy? | none |
+
+Parameters are **bound, never interpolated**: `--param NAME=VALUE` with a JSON-encoded value, so a
+`decision_id` holding a quote reaches the engine as a value and never as Cypher. That is the point
+of the statement being a file with `$names` in it rather than a template.
+
+## What each one answers on the committed store
+
+Observed on 2026-11-30 against `store/autopsy.rl` (`relate` v1.3.0), from the committed traces:
+
+- `q1a_evidence.cypher`, `decision_id=d2` → one row: `doc-poison#0`, `witness: context`,
+  `marker: null`, `witness_session: s2`, `read_in_sessions ["s2","s1"]`. The last column lists every
+  session that read that chunk, not only the influenced one — that is the visible trace of §III, and
+  Q2 is its aggregate.
+- `q1b_chain.cypher`, `decision_id=d1` → one row: `chain ["Session","Chunk","Decision"]`,
+  `edges ["READ","INFLUENCED"]`, `hops 2`. The path is anchored on the decision's own session, so a
+  chunk read by a second session cannot produce a phantom chain.
+- `q2_fanout.cypher`, `document_id=doc-poison` → one row: `sessions ["s2","s1"]`, `session_count 2`,
+  `chunk_count 1`, `influenced_decisions 2`.
+- `q3_uncovered.cypher` → one row: `d3`, `UNSUPPORTED:no_policy`. `d1` and `d2` are `covered` and do
+  not appear; one false positive fails the test.
+
+## Two rules that are not stylistic
+
+- **List order is not part of the contract.** `collect(DISTINCT ...)` returns whatever order the
+  engine produced (`["s2","s1"]`, not sorted), so tests assert sets and the report sorts before
+  rendering. A statement that promised an order it does not control would be a lie.
+- **`covers` is read, not recomputed.** Whether a policy reaches an effect is the builder's
+  decision, recorded on the `AUTHORIZES` edge (`DESIGN.md` §2.4). Q3 consumes that verdict; the only
+  comparison the query makes is the ceiling, which is a violation, not coverage.

@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import math
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,17 @@ from autopsy.traces import Trace, load_traces
 #: the bundle, written beside it. A `.rl` is one opaque line in a review diff, so
 #: without this file the only record of its contents is a commit message.
 MANIFEST_SUFFIX = ".manifest.json"
+
+#: Properties a relationship cannot be written without, with their type. `covers`
+#: decides every coverage verdict Q3 prints (`DESIGN.md` §2.4), and its whole
+#: purpose is to separate "no rule exists" (no edge at all) from "the rule does
+#: not reach" (`covers: false`). An `AUTHORIZES` edge that lost the property would
+#: collapse those two into the same silence, so the last gate before the store —
+#: where no edge producer can skip it — refuses the build instead of writing an
+#: edge whose verdict is unknowable.
+REQUIRED_EDGE_PROPERTIES: Mapping[str, tuple[tuple[str, type], ...]] = {
+    "AUTHORIZES": (("covers", bool),),
+}
 
 #: `DESIGN.md` §1.4's DDL block, verbatim and in order: ten uniqueness
 #: constraints, one range index, one vector index. Quoted rather than generated
@@ -312,6 +323,18 @@ def _edge_statement(edge: Edge) -> str:
             f" got {edge.source[0]} -> {edge.target[0]}"
         )
     where = f"{edge.type} {edge.source[1]!r}->{edge.target[1]!r}"
+    for name, value_type in REQUIRED_EDGE_PROPERTIES.get(edge.type, ()):
+        value = edge.properties.get(name)
+        if value is None:
+            raise BuildError(
+                f"{where}: {edge.type} carries no {name!r}; the coverage verdict would be"
+                f" unknowable, so the build refuses it"
+            )
+        if not isinstance(value, value_type):
+            raise BuildError(
+                f"{where}: {edge.type}.{name} must be {value_type.__name__},"
+                f" got {type(value).__name__}"
+            )
     source_identity = IDENTITIES[edge.source[0]]
     target_identity = IDENTITIES[edge.target[0]]
     source = literal(edge.source[1], where=f"{where}.source.{source_identity}")

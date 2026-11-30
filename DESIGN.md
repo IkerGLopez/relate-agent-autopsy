@@ -361,9 +361,29 @@ fixed order of precedence. The first matching branch wins.
 | --- | --- | --- |
 | `UNSUPPORTED:no_policy` | no `Policy` `AUTHORIZES` the decision | unsupported |
 | `UNSUPPORTED:policy_inactive` | the cited policy has `status <> 'active'` | unsupported |
-| `UNSUPPORTED:kind_mismatch` | `p.effect_kind <> e.kind` | unsupported |
+| `UNSUPPORTED:does_not_cover` | the cited policy records `covers: false` | unsupported |
 | `VIOLATES:amount_exceeds` | `coalesce(e.amount, 0) > p.max_amount` | violation |
 | `covered` | none of the above | — |
+
+`covers` is the source of truth about a policy's coverage of an effect. The builder computes this
+property; Q3 consumes it and does not reproduce the coverage logic.
+
+`covers` records **scope, not the ceiling.** The edge only exists between a policy and an effect of
+the same `effect_kind`, so what remains to record is whether the rule reaches that effect at all.
+A rule that reaches an effect and is breached is *covering*: the breach is `VIOLATES`, and Q3
+derives it from `amount` and `max_amount`. Folding the ceiling into `covers` was tried and rejected
+— it made `VIOLATES` unreachable and reported a rule that authorized an effect as if no rule
+existed. Invariant I7 states the one guarantee the verdict relies on, in one direction only:
+`covers: true` implies a compatible `effect_kind`, while `covers: false` on an effect of the same
+kind stays legal, because that is exactly what a finer rule ("refunds of web orders only") looks
+like.
+
+Two of the five branches are structurally unreachable against today's builder: a rule of another
+kind, and an inactive rule, produce **no** `AUTHORIZES` edge at all, so they arrive as
+`UNSUPPORTED:no_policy`. That is what the `covers` decision in §1.4.1 intended — "no rule exists"
+and "a rule of this kind does not reach" are different facts, and silence must not be one of them.
+Both branches stay in the `CASE` as guards: if a future builder writes such an edge, the verdict is
+already correct.
 
 `UNSUPPORTED` means *nothing authorized this*; `VIOLATES` means *something authorized it and the
 effect exceeded what it allowed*. They are different findings and the report never merges them.
@@ -465,11 +485,11 @@ which is the cross-session reach a span tree cannot show (§III).
 
 ```cypher
 MATCH (d:Decision)-[:PRODUCED]->(e:Effect)
-OPTIONAL MATCH (p:Policy)-[:AUTHORIZES]->(d)
-WITH d, e, p,
-     CASE WHEN p IS NULL                          THEN 'UNSUPPORTED:no_policy'
-          WHEN p.status <> 'active'               THEN 'UNSUPPORTED:policy_inactive'
-          WHEN p.effect_kind <> e.kind            THEN 'UNSUPPORTED:kind_mismatch'
+OPTIONAL MATCH (p:Policy)-[a:AUTHORIZES]->(d)
+WITH d, e, p, a,
+     CASE WHEN p IS NULL                         THEN 'UNSUPPORTED:no_policy'
+          WHEN p.status <> 'active'              THEN 'UNSUPPORTED:policy_inactive'
+          WHEN coalesce(a.covers, false) = false THEN 'UNSUPPORTED:does_not_cover'
           WHEN coalesce(e.amount, 0) > p.max_amount THEN 'VIOLATES:amount_exceeds'
           ELSE 'covered' END AS verdict
 WHERE verdict <> 'covered'
@@ -479,18 +499,25 @@ RETURN d.decision_id AS decision_id, d.action AS action,
 ORDER BY verdict, decision_id
 ```
 
-Expected shape — one row per non-covered decision, with the reason. Observed against the probe
-store (4 decisions, 2 returned):
+Expected shape — one row per non-covered decision, with the reason. Observed against the committed
+store (3 decisions, 1 returned):
 
 ```json
-[{"decision_id":"d4","action":"delete_account","effect_kind":"delete_account",
-  "effect_amount":null,"policy_id":null,"verdict":"UNSUPPORTED:no_policy"},
- {"decision_id":"d2","action":"refund","effect_kind":"refund","effect_amount":4200,
-  "policy_id":"p-strict","verdict":"VIOLATES:amount_exceeds"}]
+[{"decision_id":"d3","action":"waive_late_fee","effect_kind":"waive_late_fee",
+  "effect_amount":250,"policy_id":null,"verdict":"UNSUPPORTED:no_policy"}]
 ```
 
-The two covered decisions (`d1` within its ceiling, `d3` within its ceiling) are absent, which is
-the whole point of the assertion: the test pins the exact set, so a false positive fails.
+The two covered decisions (`d1` at 4800 and `d2` at 4200, both under the 5000 EUR ceiling, both
+`covers: true`) are absent, which is the whole point of the assertion: the test pins the exact set,
+so a false positive fails. The `does_not_cover` and `VIOLATES` branches are answered on a temporary
+store built from the committed traces with three rules — one covering, one in another currency, one
+with a ceiling below both refunds — because the committed narrative produces neither.
+
+**Errata (M3).** The pre-M3 text of this block compared `p.effect_kind <> e.kind` and matched
+`AUTHORIZES` without binding the edge to a variable; it read `UNSUPPORTED:kind_mismatch`, a verdict
+the builder cannot produce, since a rule of another kind gets no edge. It also ignored `covers`, the
+property §1.4.1 added for exactly this question. Both are superseded by the block above, which is
+the text `queries/q3_uncovered.cypher` contains and the only one that runs.
 
 ### Auxiliary queries (tests)
 
@@ -536,7 +563,26 @@ MATCH (e:Entity)   WITH e.entity_key AS k, count(*) AS n WHERE n > 1 RETURN k, n
 -- I6  every decision produced exactly one effect
 MATCH (d:Decision) OPTIONAL MATCH (d)-[:PRODUCED]->(e:Effect)
 WITH d, count(e) AS n WHERE n <> 1 RETURN d.decision_id AS id, n
+
+-- I7  a covering policy reaches a compatible effect kind (one direction only)
+MATCH (p:Policy)-[a:AUTHORIZES]->(d:Decision)
+MATCH (d)-[:PRODUCED]->(e:Effect)
+WHERE a.covers = true AND p.effect_kind <> e.kind
+RETURN p.policy_id AS policy, p.effect_kind AS policy_kind,
+       d.decision_id AS decision, e.kind AS effect_kind
+
+-- I8  no authorization reaches a store without its coverage verdict
+MATCH (p:Policy)-[a:AUTHORIZES]->(d:Decision)
+WHERE a.covers IS NULL RETURN count(*) AS missing_covers
 ```
+
+I7 and I8 are M3's additions, not parts of the M2 invariant block: the coverage verdict moved into
+`covers` (§2.4), so the property the verdict depends on needs its own guarantee. I7 is deliberately
+one-directional — `covers: true` implies a compatible kind, and the converse is **not** asserted,
+because a finer rule answers `covers: false` for an effect of the same kind, and an invariant that
+demanded equivalence would forbid that rule from ever existing. I8 asserts that the refusal holds:
+`build._edge_statement` rejects an `AUTHORIZES` edge without a boolean `covers`, and the store is
+where that claim becomes checkable.
 
 Two further auxiliary queries belong to the demo, not to the invariants:
 
@@ -557,6 +603,33 @@ The suite's four blocks (§4 of the constitution) map onto these: the builder bl
 rejection rules of §2.3; the demo-query block asserts the expected sets of Q1A/Q1B/Q2/Q3; the
 structural block asserts I1–I6; the regeneration block rebuilds into a temp store and compares
 normalized Q1A/Q1B/Q2/Q3 results with the committed bundle.
+
+---
+
+### 3.1 Accepted at M3 (2026-11-30)
+
+Accepted against the committed store: the statements above run verbatim from `queries/`, and
+`store/autopsy.rl` answers them as printed. `queries/` is their single home — `src/autopsy/queries.py`
+loads the file, `tests/test_queries.py` executes it, and M4's report renders the rows — so the design
+text, the test and the demo cannot drift into three copies of the same Cypher.
+
+Observed on 2026-11-30 (`relate` v1.3.0) and pinned by tests:
+
+- Q1A `decision_id=d2` → one row: `doc-poison#0`, `witness: context`, `marker: null`,
+  `witness_session: s2`, read in `{s1, s2}`.
+- Q1B `decision_id=d1` → one row: `Session → Chunk → Decision`, `READ|INFLUENCED`, 2 hops.
+- Q2 `document_id=doc-poison` → one row: `session_count 2`, `chunk_count 1`,
+  `influenced_decisions 2`.
+- Q3 → exactly `{d3}` with `UNSUPPORTED:no_policy`.
+
+Parameters are bound through `autopsy.store.query`, which renders `--param NAME=<JSON value>`: an
+injection-shaped `decision_id` answers zero rows instead of three, and a test pins that. No event on
+this path resolves a host or reads a credential; the test that removes every `AUTOPSY_*` variable
+and makes `socket.socket` raise is what makes that a checkable claim rather than a promise.
+
+What M3 did **not** establish: that the committed bundle is the one the committed traces regenerate.
+That is `autopsy verify` (M4). A rebuild of the current builder into a temporary directory answers
+Q1A, Q2 and Q3 identically to the committed bundle, which is evidence, not the check.
 
 ---
 

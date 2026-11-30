@@ -25,9 +25,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,15 @@ INSTALL_URL = "https://relatedb.ai/docs/get-started/install"
 
 #: A store command is local work; a hung CLI is a defect, not slowness.
 DEFAULT_TIMEOUT_SECONDS = 300.0
+
+#: A bound parameter name has to be an identifier: the CLI accepts any `N=` pair,
+#: so a misspelt name would bind nothing and the statement would quietly match
+#: nothing instead of failing.
+PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+class QueryParameterError(ValueError):
+    """A parameter cannot be bound as a JSON scalar, so the statement never ran."""
 
 
 class RelateNotFound(RuntimeError):
@@ -261,11 +271,39 @@ def counts(
     return counted
 
 
+def _param_arguments(params: Mapping[str, Any] | None) -> list[str]:
+    """Render ``--param NAME=VALUE`` pairs for one statement.
+
+    ``VALUE`` is JSON because the CLI's own parser decides its type (verified:
+    "V parsed as JSON scalar, bare words are strings"), which keeps ``d2`` a
+    string while a number stays a number. ``allow_nan=False`` refuses a value that
+    is not valid JSON here, naming the parameter, instead of letting the CLI
+    reject the whole statement over it.
+    """
+    if not params:
+        return []
+    arguments: list[str] = []
+    for name, value in params.items():
+        if not isinstance(name, str) or not PARAM_NAME.match(name):
+            raise QueryParameterError(
+                f"parameter name {name!r} is not an identifier ([A-Za-z_][A-Za-z0-9_]*)"
+            )
+        try:
+            encoded = json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise QueryParameterError(
+                f"parameter {name!r} cannot be bound: {value!r} has no JSON scalar form"
+            ) from error
+        arguments.extend(["--param", f"{name}={encoded}"])
+    return arguments
+
+
 def query(
     store: str | os.PathLike[str],
     cypher: str,
     *,
     binary: str | os.PathLike[str] | None = None,
+    params: Mapping[str, Any] | None = None,
     max_rows: int = 0,
 ) -> list[dict[str, Any]]:
     """Run one read statement and return its rows.
@@ -273,9 +311,24 @@ def query(
     ``max_rows`` defaults to ``0`` (no cap) because the CLI truncates output at
     100 rows when it detects an agent harness (``DESIGN.md`` §0.2); a silently
     truncated result would be a wrong answer presented as a complete one.
+
+    ``params`` is bound, never interpolated (``DESIGN.md`` §3): every value is
+    JSON-encoded and reaches the CLI as one `--param NAME=VALUE` argument, so a
+    value holding a quote, a brace or `;` can only ever become a value. The
+    statement text is a repository file, not a template.
     """
     output = run(
-        ["-d", str(store), "--mode", "json", "--max-rows", str(max_rows), "-c", cypher],
+        [
+            "-d",
+            str(store),
+            "--mode",
+            "json",
+            "--max-rows",
+            str(max_rows),
+            *_param_arguments(params),
+            "-c",
+            cypher,
+        ],
         binary=binary,
     )
     try:

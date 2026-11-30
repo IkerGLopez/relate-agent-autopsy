@@ -173,15 +173,30 @@ def test_two_builds_of_the_same_inputs_are_identical() -> None:
 # -- the verdict on a rule that does not reach -------------------------------
 
 
-def test_a_rule_that_does_not_reach_is_recorded_as_not_covering(tmp_path: Path) -> None:
+def test_a_rule_of_the_right_kind_in_another_currency_does_not_cover(tmp_path: Path) -> None:
     traces, documents, chunks, embeddings = _fixture(tmp_path)
-    policy = _policy(chunks, max_amount=100)
+    policy = _policy(chunks, currency="USD")
 
     graph = build_graph(traces, documents, (policy,), embeddings)
 
     edges = graph.of_type("AUTHORIZES")
     assert len(edges) == 1
     assert edges[0].properties["covers"] is False
+
+
+def test_a_ceiling_breach_is_a_violation_and_not_a_coverage_failure(tmp_path: Path) -> None:
+    traces, documents, chunks, embeddings = _fixture(tmp_path)
+    policy = _policy(chunks, max_amount=100)
+
+    graph = build_graph(traces, documents, (policy,), embeddings)
+
+    # `covers` records scope (§2.4): the rule reaches the effect, so it covers it,
+    # and the 4800-vs-100 excess is `VIOLATES:amount_exceeds` — a finding Q3 derives
+    # from the two amounts. Folding the ceiling in here would report a rule that
+    # authorized the effect as if no rule existed.
+    edges = graph.of_type("AUTHORIZES")
+    assert [edge.target[1] for edge in edges] == ["d1"]
+    assert edges[0].properties["covers"] is True
 
 
 def test_a_retired_rule_authorizes_nothing(tmp_path: Path) -> None:
