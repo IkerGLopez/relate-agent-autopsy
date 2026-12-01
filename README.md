@@ -62,8 +62,9 @@ records exactly which of them this project verified, with the command for each.
 
 ## Setup and run
 
-Observed on: Ubuntu (WSL2, Linux 6.6), Python 3.12.3, uv 0.12.14, `relate` v1.3.0, git 2.51. One
-prerequisite is not optional: **the `relate` binary**. Install it once from
+Observed on: Ubuntu (WSL2, Linux 6.6), Python 3.12.3, uv 0.12.14, `relate` v1.3.0, git 2.43 — in a
+clone made minutes before the run, with a `.venv` that did not exist yet. One prerequisite is not
+optional: **the `relate` binary**. Install it once from
 <https://relatedb.ai/docs/get-started/install>; `autopsy.store` then finds it through
 `AUTOPSY_RELATE_BIN`, then `~/.local/bin/relate`, then `PATH`. A judge without it cannot run the demo,
 and `verify` says so instead of pretending.
@@ -85,7 +86,8 @@ their Cypher, and an `Unverified` list, exiting 0; `verify` prints
 `store/autopsy.rl: equal — 4 statements, session provenance, 27 nodes and 34 relationships agree with a rebuild from the committed sources.`;
 `pytest` is green without a network and without a `relate` binary, because the tests that need the CLI
 drive a stand-in process. The bundle's sha256 is identical before and after `demo`: the report reads
-the committed store, it never rebuilds it.
+the committed store, it never rebuilds it. Only step 1 touches the network — it resolves the locked
+versions, or installs them from a warm `uv` cache — and nothing after it does.
 
 `build` is deliberately **not** one of the five, because it rewrites the deliverable. Run it when you
 want to see the artefact being made:

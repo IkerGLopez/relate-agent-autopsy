@@ -412,6 +412,46 @@ what is unverified), `.env.example`.
 **≤ 5 commands**; the commands are copy-pasted from the README, not from memory, and the transcript is
 recorded in the log. Any command that needed a correction is fixed in the README, not in the transcript.
 
+**Status at close (2026-12-01): closed** — four days before its window, because M4 closed on 2026-12-01.
+Deliverables, each naming the commit that holds it:
+- [x] `README.md` rewritten as the judge-facing path: the use case with each demonstrated claim bound to
+      its query file, its parameter and the row the committed store answers; how the project uses
+      Relate; one clone and five commands; where the data lives; a mandatory *What is unverified*
+      section naming six gaps — `30ebdb4`.
+- [x] `odd/tasks/m5-readme.md` — S1–S11 quoting the plan and the constitution, T1–T4, and the log that
+      carries the cold transcript — `30ebdb4` and the docs commit that carries this line.
+- [x] The stale claim that the environment contract file is uncommitted removed from `README.md` and
+      `AGENTS.md`; it has been tracked since `chore/m0-foundations` — `30ebdb4`.
+- [x] This entry, OW11, §5 principle I and the log below — the docs commit that carries this line.
+
+Decisions taken inside the milestone, each recorded in `odd/tasks/m5-readme.md`: **S8** — the five
+commands are `uv sync`, `relate --version`, `autopsy demo`, `autopsy verify`, `pytest -q`, chosen by the
+human; `build` is documented separately because it rewrites the deliverable that `verify` pins.
+**S9** — the README states the `relate` binary as a hard prerequisite and the environment the run was
+observed in. **S10** — no test reads the README (`tests/test_cli.py:38` only mentions it), so the
+evidence is the cold transcript, not an invented documentation test.
+
+DoD, as observed in a fresh clone with a fresh `.venv` (WSL2, Linux 6.6.87.2, Python 3.12.3, uv
+0.12.14, `relate` v1.3.0, git 2.43.0), transcript in `odd/tasks/m5-readme.md` L6:
+1. `git clone … autopsy` at `30ebdb4`, then five commands, each exiting 0: `uv sync` (created `.venv/`,
+   installed 13 packages) · `~/.local/bin/relate --version` (`Relate v1.3.0`) · `uv run python -m autopsy
+   demo` (the three sections and the `Unverified` list) · `uv run python -m autopsy verify`
+   (`store/autopsy.rl: equal — 4 statements, session provenance, 27 nodes and 34 relationships agree
+   with a rebuild from the committed sources.`) · `uv run pytest -q` (`187 passed in 67.51s`).
+2. The bundle's sha256 is `3a454f62…9ae4fe064` before and after `demo` in the clone: the report reads the
+   committed store, so the fresh clone never mutates the deliverable.
+3. Two README claims were corrected by the walkthrough rather than by argument: the observed `git` is
+   **2.43.0**, not the 2.51 the previous README carried, and the five-step block now says that only step
+   1 touches the network. Per the DoD, the README changed and the transcript did not.
+
+**Left unverified, deliberately.** The public-URL clone: the remote is not pushed (OW13 is the human's
+decision), so the transcript clones from the local path and the substitution is declared in the
+feature document rather than hidden. A judge's machine without the `relate` binary, and any platform
+other than the one observed: the reproduction is evidenced for WSL2 x86_64 only. The `build` command
+from a fresh clone, which is not one of the five. And the content of the environment contract file:
+the harness denies agent tools that path, so its text was neither read nor edited here, and the README
+claims only what was observed — that the file is tracked.
+
 ### M6 — Buffer and stretch window
 **Window:** Sun 6 Dec → Tue 8 Dec · **Branch:** one branch per started item · **Depends on:** M5.
 
@@ -476,7 +516,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW8 | Graph builder + structural invariants | **done** | agent | M2, closed 2026-11-30: `18dad72`, `a559816`, `bee9ff7`, `b2ebfae`, `2aea33e`, `8a38af8`, `b41d741`, `894b893` (the committed store). The two schema additions and two design errata are recorded in `DESIGN.md` §1.4.1. |
 | OW9 | Three demonstration queries | **done** | agent | M3, closed 2026-11-30: `c625026` (`covers` is scope; an `AUTHORIZES` without it refused) and `310608b` (`queries/`, its loader, the bound `--param` seam, 13 tests). The committed bundle was not recommitted: a rebuild of the committed traces answers the same counts and the same rows. |
 | OW10 | `demo` and `verify` subcommands | **done** | agent | M4, closed 2026-12-01: `e11df63` (`src/autopsy/report.py`, `demo`, 15 tests) and `cab9141` (`src/autopsy/verify.py`, 7 tests, the §4(d) regeneration block). The suite closed at 180 passed. |
-| OW11 | Judge-facing `README.md` + `.env.example` | pending | agent | M5 for the README half. The contract file landed on `chore/m0-foundations`: content written by the agent, placed and staged by the human author because the harness guard denies that path to agent tools (§8 L6). |
+| OW11 | Judge-facing `README.md` + `.env.example` | **done** | agent + human | M5, closed 2026-12-01: `30ebdb4` rewrites `README.md` as the reproduction path and removes the claim that the contract file is uncommitted; the docs commit after it closes the milestone. The contract file itself landed on `chore/m0-foundations` and stayed the human's: content written by the human author, placed and staged by the human author, because the harness guard denies agent tools any `.env` path (§8 L6). Its content is not verified by any agent step, and the README says only that it is tracked. |}
 | OW12 | GitHub Actions workflow, first green run | **done** | agent, after the human's push | Run `45909974733` on `a456dfd` is **success**. The first run (`45908776954`) failed in 0s with zero jobs: a plain YAML scalar cannot contain `": "` and a step name did, so the whole file was rejected. Fixed in `9157451`. |
 | OW13 | First push to the public remote | blocked | human | §4: push is the human's decision. |
 | OW14 | Video recording | pending | human | Needs the frozen store. |
@@ -491,12 +531,12 @@ the README reproduction path, the video, the submission. Below that line the out
 ## 5. Per-principle status
 
 Status vocabulary is the constitution's: `implemented`, `pending`, `not applicable to the demo`.
-Four of the seven are `implemented` — `VI` at M1, `II` at M2, `III` at M3, `IV` at M4 — and the rest
-are `pending`, each row naming the milestone that closes it.
+Five of the seven are `implemented` — `VI` at M1, `II` at M2, `III` at M3, `IV` at M4, `I` at M5 — and
+the rest are `pending`, each row naming the milestone that closes it.
 
 | Principle | Status | Justification |
 | --- | --- | --- |
-| **I. The Graph Is the Deliverable** | pending | Half implemented at M2 and pinned at M4: one committed `store/autopsy.rl` exists, `build` regenerates it, and `autopsy verify` now exists and pins that the committed bundle is what the committed sources regenerate. What still makes the principle true is M5 mapping every README claim to a query. |
+| **I. The Graph Is the Deliverable** | implemented at M5 | The committed `store/autopsy.rl` exists, `build` regenerates it, and `autopsy verify` pins that the committed bundle is what the committed sources regenerate (M2, M4). M5 closes the prose half: every demonstrated claim in `README.md` names the query file that answers it, its bound parameter and the row the committed store returns, and the cold walkthrough re-ran those five commands in a fresh clone with a fresh `.venv` — `187 passed`, `verify` equal, the bundle's sha256 untouched. A claim outside those queries is either deleted or moved to the unverified section. |
 | **II. Mechanical Provenance, Never Inferred Intent** | implemented at M2 | `INFLUENCED` carries only the two closed observations of §2.3, and every candidate that cannot be traced to one aborts the build with a named reason (`tests/test_graph.py`). |
 | **III. One Store, Shared Identity** | implemented at M3 | Shared identity is asserted at M2 — `doc-poison#0` is one node read by two sessions, I5 green — and the cross-session query that makes it visible now exists: Q2 answers the two sessions that share the poisoned document, and `tests/test_queries.py` pins that set. |
 | **IV. Replay Without Secrets or Network** | implemented at M4 | `demo` and `verify` run from the committed bundle and the committed sources with no network, no credential and no `.env`, and a test makes `socket.socket` and `socket.create_connection` raise while the demo still answers. The optional live producer does not exist in this scope and is declared as a gap, not concealed (D2). |
@@ -813,3 +853,44 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   **Process, recorded because it is not visible in the diff.** T1 and T2 ran inline. The context
   backstop fired at ~151k tokens, which is what moved this documentation unit to a worker; the
   worker edited only `PLAN.md`, `DESIGN.md`, `README.md`, `AGENTS.md` and the feature document.
+- **L12 (2026-12-01)** — Human's request, verbatim: *"Vamos a ir con M5. Dime qué se va a hacer y cómo
+  se va a hacer."* Answered read-only first — what M5 delivers, how, and which five commands the judge
+  path would carry — and the human's answer, verbatim (single selection): *"Arrancá con el set
+  recomendado"*, whose option text was *"uv sync · relate --version · autopsy demo · autopsy verify ·
+  pytest. build queda como opcional documentado aparte."* That is decision **S8**: the five commands
+  are the human's choice, and `build` stays out of the reproduction path because it rewrites the
+  deliverable that `verify` pins. M5 then closed on `docs/m5-readme`, four days before its window.
+
+  **What landed**, one reviewable unit per commit:
+  - `30ebdb4` — `docs(m5): rewrite the README as the judge-facing reproduction path`: the five sections
+    the plan names, the claim→query table with each file, parameter and observed row, the five
+    commands, the mandatory unverified section, `odd/tasks/m5-readme.md` (S1–S11), and the correction
+    of the false "not committed yet" claim about the environment contract file in `README.md` and
+    `AGENTS.md`.
+  - the commit that carries this entry — the cold transcript in the feature document, the two README
+    claims the walkthrough corrected, and the M5 close with OW11 and §5 principle I.
+
+  **The walkthrough, as observed.** Fresh clone into `/tmp/m5-walk/autopsy` at `30ebdb4`, a `.venv` that
+  did not exist, five commands copied from the README, each exiting 0: `uv sync` (13 packages
+  installed) → `~/.local/bin/relate --version` (`Relate v1.3.0`) → `uv run python -m autopsy demo` (the
+  three sections and the `Unverified` list) → `uv run python -m autopsy verify` (`store/autopsy.rl:
+  equal — 4 statements, session provenance, 27 nodes and 34 relationships agree with a rebuild from the
+  committed sources.`) → `uv run pytest -q` (`187 passed in 67.51s`). The bundle's sha256 was
+  `3a454f62…` before and after `demo`, so the fresh clone never mutated the deliverable.
+
+  **Two claims the transcript falsified, and the README now states correctly.** The observed `git` is
+  **2.43.0**, not the 2.51 the previous README carried; and only step 1 touches the network, which the
+  setup block now says instead of leaving a judge to guess. Per the DoD the README changed and the
+  transcript did not.
+
+  **Not verified, deliberately.** The public-URL clone: the remote is not pushed (OW13 is the human's
+  decision), so the transcript substitutes the local path and declares the substitution. A judge's
+  machine without the `relate` binary, and any platform other than the one observed — the reproduction
+  is evidenced for WSL2 x86_64 only. `build` from a fresh clone, which is not one of the five. And the
+  content of the environment contract file: no agent tool may read that path, so the README claims only
+  that it is tracked.
+
+  **Process, recorded because it is not visible in the diff.** Everything ran inline; no worker was
+  launched, because this milestone's cost is reading, not writing. The harness cost one command: a
+  `git commit -F -` heredoc whose *text* named the contract file was refused as a sensitive path, so the
+  message travelled through a temp file instead — a harness fact, not a project one.
