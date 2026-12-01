@@ -1038,3 +1038,9 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   so `test_a_session_recorded_under_another_path_is_a_difference` builds two bundles whose sessions
   declare different paths, and disabling the provenance block in `_statement_differences` makes it
   fail — mutation-checked, not assumed.
+
+  The advisory branch was merged with `--no-ff` as `b2badb8` and pushed
+  (`97ae3a7..b2badb8`), on the human's instruction after the evidence was reported; run
+  `46737027401` is **success** in 18s with **0 annotations**, and the check run's annotation count is
+  the measurement, not the absence of a visible warning. `assess` on that candidate reported medium,
+  `under_budget`, `reviewDue` false, so no second native review was due and none was started.
