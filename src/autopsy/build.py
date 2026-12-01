@@ -204,10 +204,15 @@ def manifest(
 
     Everything here is sorted, so two builds of the same artefacts produce the
     same document (PLAN §2: equality of what queries answer, not of bytes).
+
+    `store` names the bundle by file name, not by the `--out` argument (OW21):
+    this document is written beside its bundle and its own file name already
+    spells where that is, so repeating the invocation only made one build
+    produce two different manifests.
     """
     return {
         "format": "autopsy-store-manifest/1",
-        "store": Path(store).as_posix(),
+        "store": Path(store).name,
         "layout": "bundle",
         "counts": {"nodes": len(graph.nodes), "relationships": len(graph.edges)},
         "nodes_by_label": graph.by_label(),

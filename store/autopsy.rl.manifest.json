@@ -80,5 +80,5 @@
       }
     ]
   },
-  "store": "store/autopsy.rl"
+  "store": "autopsy.rl"
 }

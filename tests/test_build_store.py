@@ -362,6 +362,18 @@ def _committed_graph() -> tuple[Graph, tuple, tuple, tuple]:
     )
 
 
+def test_the_manifest_names_its_bundle_without_the_out_argument() -> None:
+    # OW21: the same shape as OW20, on the generated side. `store` echoed `--out`, so one build
+    # written to an absolute path and to a relative one produced different manifest bytes. This
+    # document is written beside its bundle and its own file name already spells where that is.
+    graph, traces, documents, policies = _committed_graph()
+
+    absolute = manifest(graph, traces, documents, policies, Path("/tmp/anywhere/autopsy.rl"))
+    relative = manifest(graph, traces, documents, policies, Path("store/autopsy.rl"))
+
+    assert absolute["store"] == relative["store"] == "autopsy.rl"
+
+
 def test_the_manifest_records_the_counts_and_the_sources() -> None:
     # A `.rl` is one opaque line in a review diff; this is what a reader can
     # check without the binary, generated from the same graph the store holds.
@@ -369,7 +381,7 @@ def test_the_manifest_records_the_counts_and_the_sources() -> None:
 
     recorded = manifest(graph, traces, documents, policies, Path("store/autopsy.rl"))
 
-    assert recorded["store"] == "store/autopsy.rl"
+    assert recorded["store"] == "autopsy.rl"
     assert recorded["counts"] == {"nodes": 27, "relationships": 34}
     assert recorded["nodes_by_label"]["Chunk"] == 2
     assert recorded["edges_by_type"]["AUTHORIZES"] == 2
@@ -403,7 +415,7 @@ def test_a_build_writes_the_readable_half_beside_the_bundle(tmp_path: Path) -> N
     sidecar = manifest_path(out)
     assert sidecar.is_file()
     recorded = json.loads(sidecar.read_text(encoding="utf-8"))
-    assert recorded["store"] == out.as_posix()
+    assert recorded["store"] == out.name
     assert recorded["counts"] == {
         "nodes": counts(out)["nodes"],
         "relationships": counts(out)["relationships"],
