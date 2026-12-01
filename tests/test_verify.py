@@ -27,6 +27,7 @@ import pytest
 
 from autopsy import __main__ as cli
 from autopsy import report, verify
+from autopsy.build import build_store
 from autopsy.store import RelateNotFound, locate_binary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -195,6 +196,38 @@ def test_a_differently_spelled_traces_root_is_the_same_store(
 
     assert result.equal, result.differences
     assert result.committed_counts == result.rebuilt_counts
+
+
+def test_a_session_recorded_under_another_path_is_a_difference(tmp_path: Path) -> None:
+    # R3-001 of the first OW20 review: `Session.trace_path` is the one recorded property no
+    # demonstration statement projects, so `verify` carries its own statement for it. Without this
+    # test nothing fails when that statement is dropped — the equality test alone would still pass,
+    # because both sides would simply stop being asked.
+    _require_binary()
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    for index in (1, 2, 3):
+        text = (TRACES_DIR / f"s{index}.json").read_text(encoding="utf-8")
+        (elsewhere / f"s{index}.json").write_text(
+            text.replace(f'"traces/s{index}.json"', f'"other/s{index}.json"'), encoding="utf-8"
+        )
+    bundle = tmp_path / "a.rl"
+    build_store(TRACES_DIR, CORPUS_DIR, POLICIES_PATH, bundle)
+
+    result = verify.verify_bundle(
+        store=bundle,
+        traces=elsewhere,
+        corpus=CORPUS_DIR,
+        policies=POLICIES_PATH,
+    )
+
+    assert not result.equal
+    assert result.committed_counts == result.rebuilt_counts, (
+        "only the recorded provenance differs here, not the graph"
+    )
+    assert [difference for difference in result.differences if "trace_path" in difference], (
+        result.differences
+    )
 
 
 def test_normalization_removes_order_only_where_a_set_was_declared() -> None:

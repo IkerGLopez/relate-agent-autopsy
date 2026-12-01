@@ -1015,3 +1015,26 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
 
   **What is not verified.** Any platform other than WSL2 x86_64, as before. No CI run was made for
   this branch: push is the human's decision, and this entry describes a local commit.
+
+- **L15 (2026-12-01)** — The human's decision on delivery, verbatim: *"1. Sí, dale."* — the merge of
+  `fix/m6-ow20-paths` into `main` and its push — and *"2. Los arreglamos ahora en una rama distinta."*,
+  the first review's advisories on a branch of their own.
+
+  The merge `97ae3a7` was made with `--no-ff`, as every milestone merge here is, and pushed as
+  `87d7373..97ae3a7`; the run it triggered, `46733361659`, is **success** in 16s with every step green.
+  That is the M6 window's own piece of evidence: the first Actions run after the fix, and the third
+  green run with no Node 20 annotation.
+
+  **The three advisories, closed on `fix/m6-path-advisories`.** R4-1 was the real defect:
+  `match_problem` resolved the reached path before comparing, so a source reached through a symbolic
+  link was refused whenever the link target's tail differed from the declaration — a regression
+  against the baseline, which recorded the link path. The rule now tries the path **as written** first
+  and its resolved target second. Observed RED before the change (the loader refused
+  `corpus/refunds.md` reached through a link at `shared/refunds.md`) and green after. R3-002 was a
+  design sentence claiming more than the rule proves: a copy whose trailing segments differ is
+  refused, a copy that preserves them is accepted, and `content_hash` is what binds the text — §2.1,
+  §4.2 and the M1-status note now say exactly that. R3-001 was missing proof rather than wrong
+  behaviour: the inverted equality test no longer showed that `verify` compares `trace_path` at all,
+  so `test_a_session_recorded_under_another_path_is_a_difference` builds two bundles whose sessions
+  declare different paths, and disabling the provenance block in `_statement_differences` makes it
+  fail — mutation-checked, not assumed.
