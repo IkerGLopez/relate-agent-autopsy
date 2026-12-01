@@ -27,7 +27,8 @@ never as three." and "**No push, no pull request, no merge**: those are the huma
 
 ## Decisions
 
-D1 — **A declared path is validated as the tail of the resolved path, compared part by part.**
+D1 — **A declared path is validated as the tail of the reached path, compared part by part**
+(as written first, its resolved target second — amended after review finding R4-1, L8).
 A file cannot know where the tree it belongs to was placed, so the only base-free recomputation of
 "where is this file?" is the end of the absolute path the build actually reached. Characters are
 not compared: `alcorpus/refunds.md` never satisfies `corpus/refunds.md`. The declared value must be
@@ -126,3 +127,12 @@ The mutation evidence from that pass is kept here because it is the argument tha
 rules and not the implementation: deleting `paths.shape_problem`, deleting `paths.match_problem`,
 dropping `trace_path` from the required list, or restoring the falsy-string shortcut each fails at
 least one test.
+
+L8 — The first native review's three advisories were taken the same day, on their own branch
+(`fix/m6-path-advisories`), because the human said so: *"Los arreglamos ahora en una rama distinta."*
+R4-1 changed the rule — the tail is tried **as written** first and its resolved target second, so a
+tree reached through a symbolic link keeps the name the tree gives it (RED observed first: the loader
+refused `corpus/refunds.md` reached through a link at `shared/refunds.md`). R3-002 changed the design's
+wording, which claimed more than the rule proves. R3-001 added the proof that was missing: a test that
+fails when `verify`'s `trace_path` comparison is dropped, mutation-checked by disabling the block.
+Evidence is in `PLAN.md` §8 L15; D1 above is amended accordingly (as written, then resolved).

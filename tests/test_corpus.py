@@ -207,6 +207,26 @@ def test_the_path_declaration_is_required(tmp_path: Path) -> None:
     assert "front matter is missing 'path'" in str(raised.value)
 
 
+def test_a_source_reached_through_a_symlink_keeps_its_declared_path(tmp_path: Path) -> None:
+    # R4-1 of the first OW20 review: resolving the reached path first refused a correctly declared
+    # file whenever the tree was reached through a link. The declaration names the tree's file, and
+    # the tail of the path as written is tried first, so the link keeps its name.
+    shared = tmp_path / "shared" / "refunds.md"
+    shared.parent.mkdir()
+    shared.write_text(
+        _front_matter("doc-poison", "Refunds", "corpus/refunds.md") + "\nbody\n", encoding="utf-8"
+    )
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    linked = corpus / "refunds.md"
+    linked.symlink_to(shared)
+
+    document = load_document(linked)
+
+    assert document.declared_path == "corpus/refunds.md"
+    assert document.path == linked, "the reached path stays where the build found it"
+
+
 def test_an_empty_path_declaration_is_refused(tmp_path: Path) -> None:
     # `path:` with nothing after it is a declaration that names nothing, and the store would record
     # it as provenance. Refused by name, the same way the key's absence is.

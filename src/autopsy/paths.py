@@ -39,13 +39,20 @@ def shape_problem(declared: object) -> str | None:
 def match_problem(declared: str, reached: Path) -> str | None:
     """Why ``reached`` is not the file ``declared`` names, or ``None`` when it is.
 
-    The comparison is the tail of the resolved path, part by part: that is the whole claim a file
-    can make about its own location without being told where the tree lives.
+    The comparison is the tail of the path the build reached, part by part: the whole claim a file
+    can make about its own location without being told where the tree lives. The path **as spelled**
+    is tried first and its resolved target second, so a source reached through a symbolic link keeps
+    the name the tree gives it instead of being refused because the link points elsewhere.
+
+    Refusing a copy whose trailing segments differ is the guarantee; a copy that preserves them is
+    accepted, and `content_hash` — not this rule — is what binds the text (review finding R3-002).
     """
     segments = tuple(declared.split("/"))
     resolved = reached.resolve()
-    if resolved.parts[-len(segments) :] != segments:
-        return (
-            f"declared {declared!r} but the file reached was {resolved.as_posix()}"
-        )
-    return None
+    for candidate in (reached, resolved):
+        if candidate.parts[-len(segments) :] == segments:
+            return None
+    detail = f"declared {declared!r} but the file reached was {resolved.as_posix()}"
+    if reached.as_posix() != resolved.as_posix():
+        detail += f" (as written: {reached.as_posix()})"
+    return detail
