@@ -452,6 +452,14 @@ from a fresh clone, which is not one of the five. And the content of the environ
 the harness denies agent tools that path, so its text was neither read nor edited here, and the README
 claims only what was observed — that the file is tracked.
 
+**Merged and delivered, after the human's review.** The human read the README and asked for one change —
+the concepts it used were never explained — which landed as `0a0b884` in the same section, adding no
+claim the queries and traces cannot reach. Then, on the human's explicit instruction (L13), the branch
+was merged into `main` with `--no-ff` as `a6b1b0a` and pushed (`fb1572f..a6b1b0a`). CI run
+`46704525008` on that commit is **success** in 16s, with the Node 20 deprecation annotation that OW18
+already books. The public-URL clone is therefore no longer unverified in the sense above: the remote
+exists and carries this milestone.
+
 ### M6 — Buffer and stretch window
 **Window:** Sun 6 Dec → Tue 8 Dec · **Branch:** one branch per started item · **Depends on:** M5.
 
@@ -518,7 +526,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW10 | `demo` and `verify` subcommands | **done** | agent | M4, closed 2026-12-01: `e11df63` (`src/autopsy/report.py`, `demo`, 15 tests) and `cab9141` (`src/autopsy/verify.py`, 7 tests, the §4(d) regeneration block). The suite closed at 180 passed. |
 | OW11 | Judge-facing `README.md` + `.env.example` | **done** | agent + human | M5, closed 2026-12-01: `30ebdb4` rewrites `README.md` as the reproduction path and removes the claim that the contract file is uncommitted; the docs commit after it closes the milestone. The contract file itself landed on `chore/m0-foundations` and stayed the human's: content written by the human author, placed and staged by the human author, because the harness guard denies agent tools any `.env` path (§8 L6). Its content is not verified by any agent step, and the README says only that it is tracked. |}
 | OW12 | GitHub Actions workflow, first green run | **done** | agent, after the human's push | Run `45909974733` on `a456dfd` is **success**. The first run (`45908776954`) failed in 0s with zero jobs: a plain YAML scalar cannot contain `": "` and a step name did, so the whole file was rejected. Fixed in `9157451`. |
-| OW13 | First push to the public remote | blocked | human | §4: push is the human's decision. |
+| OW13 | First push to the public remote | **done** | human, then agent on the human's instruction | Long since satisfied for M2–M4 and still true for M5: `fb1572f..a6b1b0a` was pushed on 2026-12-01 and CI run `46704525008` on that commit is **success**. Push stays a human decision every time; this row records that the remote is live, not that the agent may push on its own. |
 | OW14 | Video recording | pending | human | Needs the frozen store. |
 | OW15 | Devpost submission | pending | human | Target Fri 11 Dec 12:00 CET. |
 | OW16 | Stretch: viewer | pending | agent | Only inside M6 with a cleared window. |
@@ -894,3 +902,35 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   launched, because this milestone's cost is reading, not writing. The harness cost one command: a
   `git commit -F -` heredoc whose *text* named the contract file was refused as a sensitive path, so the
   message travelled through a temp file instead — a harness fact, not a project one.
+- **L13 (2026-12-01)** — The human's decision on delivery, verbatim: *"El @README.md creo que está
+  bien. Quizás se podrían explicar mejor algunos conceptos que se mencionan (sesiones, por ejemplo).
+  Por el resto pasa. Una vez arreglemos eso, se puede hacer push a main de la rama."* Two things were
+  authorised in one message and both were executed in that order, because the second depended on the
+  first.
+
+  **The concept half** — `0a0b884`, `docs(m5): explain the graph vocabulary the README uses`. Nine
+  terms the README had been using without defining — session, trace, document, chunk, decision,
+  effect, policy, witness, edge — now get one line each, inside the *Use case* section so `PLAN.md`
+  §3 M5's five-section shape still holds. Every line was written from the traces, the graph and
+  `DESIGN.md` §2.3, and none invents an amount, a prompt or a document's text. The clause worth more
+  than the definitions is stated explicitly: `READ` is not `INFLUENCED`, retrieval is an offer and
+  influence is a fact about a prompt, which is what makes question 1 answerable. No command changed,
+  so L6's transcript still binds the command surface it recorded.
+
+  **The delivery half** — `docs/m5-readme` merged into `main` with `--no-ff` as `a6b1b0a`
+  (`chore(m5): merge the judge-facing milestone into main`) and pushed as `fb1572f..a6b1b0a`. CI run
+  `46704525008` on `a6b1b0a` is **success** in 16s: one job, `pytest on Python 3.12`, all five steps
+  green. Its only annotation is the one OW18 already books — `actions/checkout@v4` and
+  `astral-sh/setup-uv@v5` target the Node 20 runtime GitHub is forcing onto Node 24 — which is
+  evidence that R11's alarm signal has fired as a warning and not yet as a failure.
+
+  **What this closes that M5's own entry left open.** The public-URL clone was recorded as deliberately
+  unverified because the remote was not pushed; it is pushed now, so that gap closes rather than
+  ageing into a false claim, and OW13 moves from `blocked` to `done`. What remains unverified is
+  unchanged and unaffected by delivery: a machine without the `relate` binary, any platform other than
+  WSL2 x86_64, `build` from a fresh clone, and the content of the environment contract file.
+
+  **Process.** All five steps ran inline; no worker and no verifier, because the change is
+  documentation and `assess` reported `reviewDue` false (`under_budget`, medium, 437 lines) with the
+  writer's own verification standing. Push was executed only after the human's sentence authorised it,
+  and the run was observed rather than assumed: `gh run watch … --exit-status` exited 0.
