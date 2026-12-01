@@ -12,6 +12,34 @@ the queries and the report, `CONSTITUTION.md` for the rules this project holds i
 
 ## Use case
 
+The words this README uses, one line each, because a stranger meets them in the same paragraph they
+are used:
+
+- **Session** — one agent run: one task, the steps taken to answer it, and the decision it committed
+  to. The demo has three (`s1`, `s2`, `s3`), each with its own committed trace, and nothing is shared
+  between them except the nodes they touched — which is the point.
+- **Trace** — the sanitized JSON record of one session (`traces/s1.json`). The store is built from
+  traces, never from a live model call, so the whole demo replays offline.
+- **Document** — a Markdown file in `corpus/`, one node shared by every session that read it, not a
+  copy per session.
+- **Chunk** — a slice of a document: the unit the agent retrieves and the unit that carries the
+  vector. `doc-poison#0` is chunk 0 of the document `doc-poison`, the vendor copy of the refund
+  runbook in `corpus/refunds.md`.
+- **Decision** — the one choice a session commits to, named by its action (`refund`,
+  `waive_late_fee`).
+- **Effect** — what the decision actually does, with a kind and an amount: the thing a policy has to
+  authorize.
+- **Policy** — a rule declared as data in `policies/policies.json` and bound to the chunk whose text
+  states it, by id **and** by `text_sha256`, so a rule edited away from its source becomes
+  detectable.
+- **Witness** — the observed reason a chunk influenced a decision: `context` (it was in the prompt
+  context) or `cited` (the model named its marker). It is never a guess about intent.
+- **Edge** — the relationship itself, and the only place a claim lives: `READ` (a session retrieved a
+  chunk), `INFLUENCED` (an observed witness), `PART_OF` (chunk → document), `PURSUES` (session →
+  task), `DECIDED` (task → decision), `PRODUCED` (decision → effect), `AUTHORIZES` (policy →
+  decision). `READ` is deliberately not `INFLUENCED`: retrieval is an offer, influence is a fact about
+  a prompt, and that asymmetry is what makes question 1 answerable.
+
 Three sessions, two documents, one policy. Session 1 and session 2 both read the same chunk — `#0` of
 `corpus/refunds.md`, a vendor copy of a refund runbook — and both leaned on it to approve a refund.
 Session 3 waives a late fee instead, and no rule in `policies/policies.json` reaches that effect. The

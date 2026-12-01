@@ -174,5 +174,17 @@ Feature branch `docs/m5-readme`, off `main`. Plan authority: `PLAN.md` §3 M5; c
   `PLAN.md` closure (§3 M5 closed, OW11 done, §5 principle I implemented at M5, §8 L12). Verified:
   the walkthrough of L6, `autopsy verify` answering `equal` inside the clone, and `187 passed`. Not
   verified: the public-URL clone, a machine without the `relate` binary, any platform other than WSL2
-  x86_64, `build` from a fresh clone, and the content of the contract file (S6). Nothing was pushed;
-  the branch stops at its last local commit, as every milestone has.
+  x86_64, `build` from a fresh clone, and the content of the contract file (S6). At the moment of this
+  record nothing had been pushed: the branch stopped at its last local commit. L9 is the human's
+  decision to change that.
+- **L9** — The human's review of the README, verbatim: "El @README.md creo que está bien. Quizás se
+  podrían explicar mejor algunos conceptos que se mencionan (sesiones, por ejemplo). Por el resto
+  pasa. Una vez arreglemos eso, se puede hacer push a main de la rama." Two decisions are in that
+  message: the concept half is a scope change to T1 — the README opened with "three sessions" and
+  never said what a session is here — and the merge and push of `docs/m5-readme` into `main` are
+  authorised, the first time in this milestone. The concepts block that answers it is written from
+  the traces and the graph, one line per term (`Session`, `Trace`, `Document`, `Chunk`, `Decision`,
+  `Effect`, `Policy`, `Witness`, `Edge`), and it adds no claim the four queries and the committed
+  traces cannot reach: no amount, prompt or document text is invented in it. The merge commit and the
+  CI run it triggers are recorded in `PLAN.md` §8 L13, not here, because neither existed when this
+  line was written.
