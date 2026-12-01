@@ -118,8 +118,10 @@ none of this is written by hand: everything goes through `autopsy.store`.
 ## Environment
 
 `.env` is git-ignored and never committed. The constitutional contract file is `.env.example`
-(`CONSTITUTION.md` §VI and §6); it does **not** exist yet — see `PLAN.md` §8 L6 for why and what is
-pending. Until it lands, this table is the contract.
+(`CONSTITUTION.md` §VI and §6), committed on `chore/m0-foundations` (`PLAN.md` §8 L6) and now the
+contract itself: the table below mirrors it, and a variable added to one belongs in the other in the
+same change. The harness denies agent tools any path matching `.env`, so that file is edited and
+staged by the human author, never by an agent.
 
 | Variable | Used by | Meaning |
 | --- | --- | --- |

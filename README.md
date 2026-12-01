@@ -1,99 +1,169 @@
 # Agent Autopsy
 
 Forensics for agent decisions. A small instrumented agent searches, reads, decides and acts, and
-every step is recorded as a node or an edge in an embedded [Relate](https://relatedb.ai/docs/get-started/install)
-graph. The deliverable is that store, committed to the repository and queryable by a stranger: what
-the agent had in front of it, what it decided, what it did, and which policy — if any — supported
-the decision.
+every step is recorded as a node or an edge in an embedded
+[Relate](https://relatedb.ai/docs/get-started/install) graph. The deliverable is that store, committed
+to this repository and queryable by a stranger: what the agent had in front of it, what it decided,
+what it did, and which policy — if any — supported the decision.
 
-**Status: M4 closed.** M0–M4 are closed, `build`, `demo` and `verify` all work, and sections marked
-*pending* carry no verified claim yet. See `PLAN.md` for scope and sequencing, `CONSTITUTION.md` for
-the rules.
+**Status: M0–M5 closed.** One clone, then five commands reproduce the demo from committed sources on
+a machine that never ran it before. See `PLAN.md` for scope and sequencing, `DESIGN.md` for the graph,
+the queries and the report, `CONSTITUTION.md` for the rules this project holds itself to.
 
 ## Use case
 
-*Pending M5 — this section becomes the judge-facing narrative once `autopsy demo` runs.*
+The words this README uses, one line each, because a stranger meets them in the same paragraph they
+are used:
 
-The report answers three questions that a trace viewer cannot, each from one query against the
-committed store:
+- **Session** — one agent run: one task, the steps taken to answer it, and the decision it committed
+  to. The demo has three (`s1`, `s2`, `s3`), each with its own committed trace, and nothing is shared
+  between them except the nodes they touched — which is the point.
+- **Trace** — the sanitized JSON record of one session (`traces/s1.json`). The store is built from
+  traces, never from a live model call, so the whole demo replays offline.
+- **Document** — a Markdown file in `corpus/`, one node shared by every session that read it, not a
+  copy per session.
+- **Chunk** — a slice of a document: the unit the agent retrieves and the unit that carries the
+  vector. `doc-poison#0` is chunk 0 of the document `doc-poison`, the vendor copy of the refund
+  runbook in `corpus/refunds.md`.
+- **Decision** — the one choice a session commits to, named by its action (`refund`,
+  `waive_late_fee`).
+- **Effect** — what the decision actually does, with a kind and an amount: the thing a policy has to
+  authorize.
+- **Policy** — a rule declared as data in `policies/policies.json` and bound to the chunk whose text
+  states it, by id **and** by `text_sha256`, so a rule edited away from its source becomes
+  detectable.
+- **Witness** — the observed reason a chunk influenced a decision: `context` (it was in the prompt
+  context) or `cited` (the model named its marker). It is never a guess about intent.
+- **Edge** — the relationship itself, and the only place a claim lives: `READ` (a session retrieved a
+  chunk), `INFLUENCED` (an observed witness), `PART_OF` (chunk → document), `PURSUES` (session →
+  task), `DECIDED` (task → decision), `PRODUCED` (decision → effect), `AUTHORIZES` (policy →
+  decision). `READ` is deliberately not `INFLUENCED`: retrieval is an offer, influence is a fact about
+  a prompt, and that asymmetry is what makes question 1 answerable.
 
-1. **Why did this decision happen?** — the causal chain of context, evidence and action behind one
-   decision.
-2. **Which sessions share the poisoned document?** — contamination fan-out across sessions on
-   shared document nodes, the cross-session reach a per-session span tree cannot show.
-3. **Which decisions have no valid supporting policy?** — decisions whose policy is absent or does
-   not cover them.
+Three sessions, two documents, one policy. Session 1 and session 2 both read the same chunk — `#0` of
+`corpus/refunds.md`, a vendor copy of a refund runbook — and both leaned on it to approve a refund.
+Session 3 waives a late fee instead, and no rule in `policies/policies.json` reaches that effect. The
+single committed policy is bound to that chunk by id **and** by the chunk's `text_sha256`, so "which
+policy supported this decision" is answered by following edges, never by trusting prose.
 
-The agent is deliberately shallow and its reasoning deliberately shallow on purpose: the value is
-in the graph, not in the model.
+That gives three questions, and each one is a query file in `queries/` run against the committed
+`store/autopsy.rl`. These are the rows the store answers today:
+
+| Question | Query | Bound parameter | Answer on the committed store |
+| --- | --- | --- | --- |
+| **1. Why did this decision happen?** — the evidence behind it, and where each chunk came from | `queries/q1a_evidence.cypher` | `decision_id=d1` | 1 row: `doc-poison#0`, `corpus/refunds.md`, witness `context`, read by `s1, s2` |
+| **1b. The same support as one ordered path** | `queries/q1b_chain.cypher` | `decision_id=d1` | 1 row: 2 hops, `Session → Chunk → Decision`, `READ → INFLUENCED` |
+| **2. Which sessions share the poisoned document?** — contamination fan-out across sessions | `queries/q2_fanout.cypher` | `document_id=doc-poison` | 1 row: `doc-poison`, `corpus/refunds.md`, sessions `s1, s2`, 1 chunk, 2 influenced decisions |
+| **3. Which decisions have no valid policy?** — absent, inactive, not covering, or over the ceiling | `queries/q3_uncovered.cypher` | none | 1 row: `d3`, `waive_late_fee`, 250, no policy, `UNSUPPORTED:no_policy` |
+
+Question 2 is the one a per-session span tree cannot answer: it is a property of two sessions at
+once, and it exists because documents, chunks, policies and entities are **shared nodes**, never
+per-session copies.
+
+Two declarations, because this is a demonstration and not a product:
+
+- **The agent is deliberately shallow, and its reasoning is deliberately shallow.** No claim is made
+  that it is safe, correct, representative, or that it detects prompt injection. The value is the
+  graph, not the model.
+- **The scale is three sessions.** It is enough to show cross-session reach; it is not a benchmark,
+  and nothing here measures retrieval quality (see *What is unverified*).
 
 ## How it uses Relate
 
 - **One committed store, one file.** `store/autopsy.rl` is a single-file Relate bundle, so the
-  artefact travels as one file and `relate info` reads it without opening it.
+  artefact travels as one file and `relate info` reads it without opening it. A build from the
+  committed sources reproduces its answers.
 - **One seam, over the CLI.** Everything this project does to a store goes through
-  `src/autopsy/store.py`, which resolves the `relate` binary by full path, runs it with an argument
-  list and no shell, and owns its error contract (D12). The `relate-db` Python package is neither
-  installed nor a dependency.
-- **Shared identity.** Documents, chunks, policies and entities are shared nodes across sessions,
-  never per-session copies: the contamination query exists because of that.
-- **Rebuildable.** `autopsy verify` rebuilds the store from the committed traces into a temporary
-  directory and compares normalized query results, so "the store is the deliverable" stays a
-  checkable claim rather than a promise.
+  `src/autopsy/store.py`, which resolves the `relate` binary, runs it with an argument list and no
+  shell, and owns its error contract. The `relate-db` Python package is neither installed nor a
+  dependency, and `import relate` fails on purpose.
+- **Statements are files, parameters are bound.** `queries/*.cypher` hold the Cypher with `$names` in
+  it; the values reach the engine through `--param NAME=VALUE`, JSON-encoded, so a `decision_id`
+  containing a quote arrives as a value and never as Cypher. `python -m autopsy demo` prints each
+  statement verbatim, so you can paste it into `relate` and get the same table.
+- **Rebuildable, and checked.** `python -m autopsy verify` rebuilds the store from the committed
+  `traces/` + `corpus/` + `policies/` into a temporary directory and compares normalized query
+  answers, so "the store is the deliverable" stays a checkable claim rather than a promise.
 
 Relate's own store modes, Cypher support and API surface are documented upstream; `DESIGN.md` §0
 records exactly which of them this project verified, with the command for each.
 
 ## Setup and run
 
-Observed on: Ubuntu (WSL2, Linux 6.6), Python 3.12.3, uv 0.12.14, `relate` v1.3.0 at
-`~/.local/bin/relate`, git 2.51. Both `uv` and `relate` are installed **off `PATH`**, so the
-commands below use full paths; `export PATH="$HOME/.local/bin:$PATH"` makes the short forms work.
+Observed on: Ubuntu (WSL2, Linux 6.6), Python 3.12.3, uv 0.12.14, `relate` v1.3.0, git 2.43 — in a
+clone made minutes before the run, with a `.venv` that did not exist yet. One prerequisite is not
+optional: **the `relate` binary**. Install it once from
+<https://relatedb.ai/docs/get-started/install>; `autopsy.store` then finds it through
+`AUTOPSY_RELATE_BIN`, then `~/.local/bin/relate`, then `PATH`. A judge without it cannot run the demo,
+and `verify` says so instead of pretending.
 
-From a clean clone:
-
-```bash
-# 1. Python environment: creates .venv/ and installs the locked versions
-uv sync
-
-# 2. The Relate CLI (not on PATH). Install it once from
-#    https://relatedb.ai/docs/get-started/install, then:
-~/.local/bin/relate --version        # Relate v1.3.0
-
-# 3. The test suite
-uv run pytest
-
-# 4. The command surface
-uv run python -m autopsy --help
-```
-
-Nothing is installed outside `.venv/`. There is no Node step: the viewer is out of scope for this
-cycle and the interface is the committed store plus the CLI plus a Markdown report.
-
-Environment variables, all optional on the replay path: `AUTOPSY_RELATE_BIN` (where the `relate`
-binary lives, resolved before `~/.local/bin/relate` and `PATH`), and — for the optional live path
-only — `AUTOPSY_PROVIDER`, `AUTOPSY_MODEL`, `AUTOPSY_API_KEY`, `AUTOPSY_MAX_STEPS`,
-`AUTOPSY_MAX_TOKENS`. `.env` is git-ignored. The constitutional contract file is `.env.example`
-(`CONSTITUTION.md` §VI); it is not committed yet, and `PLAN.md` §8 L6 records that gap rather than
-hiding it. `AGENTS.md` carries the same table until the file lands.
-
-The three commands work, and each prints on stdout what it did:
+One clone, then five commands:
 
 ```bash
-uv run python -m autopsy build    # traces/ + corpus/ + policies/ -> store/autopsy.rl; prints the counts
-uv run python -m autopsy demo     # the three report sections, printed from the committed store
-uv run python -m autopsy verify   # whether the committed store is what the committed sources rebuild
+git clone https://github.com/IkerGLopez/relate-agent-autopsy.git autopsy && cd autopsy
+
+uv sync                         # 1. environment: .venv/ + the locked versions, nothing global
+~/.local/bin/relate --version   # 2. the prerequisite answers (Relate v1.3.0)
+uv run python -m autopsy demo   # 3. the three report sections, from the committed store
+uv run python -m autopsy verify # 4. whether the committed store is what the committed sources rebuild
+uv run pytest -q                # 5. the suite (187 passed on the run recorded in PLAN.md)
 ```
+
+What you should see, in the same order: `demo` prints a provenance header, the three sections with
+their Cypher, and an `Unverified` list, exiting 0; `verify` prints
+`store/autopsy.rl: equal — 4 statements, session provenance, 27 nodes and 34 relationships agree with a rebuild from the committed sources.`;
+`pytest` is green without a network and without a `relate` binary, because the tests that need the CLI
+drive a stand-in process. The bundle's sha256 is identical before and after `demo`: the report reads
+the committed store, it never rebuilds it. Only step 1 touches the network — it resolves the locked
+versions, or installs them from a warm `uv` cache — and nothing after it does.
+
+`build` is deliberately **not** one of the five, because it rewrites the deliverable. Run it when you
+want to see the artefact being made:
+
+```bash
+uv run python -m autopsy build   # traces/ + corpus/ + policies/ -> store/autopsy.rl, prints the counts
+```
+
+It accepts `--traces`, `--corpus`, `--policies` and `--out`; each has a default, and `verify` is what
+proves the defaults regenerate the committed bundle.
+
+Environment variables are optional on the replay path. `AUTOPSY_RELATE_BIN` overrides where the
+`relate` binary lives. `AUTOPSY_PROVIDER`, `AUTOPSY_MODEL`, `AUTOPSY_API_KEY`, `AUTOPSY_MAX_STEPS` and
+`AUTOPSY_MAX_TOKENS` belong to the live path, which this scope does not implement. `.env` is
+git-ignored; the secrets contract is `.env.example`, committed and authoritative, and `AGENTS.md`
+carries the same table.
 
 ## Where the data lives
 
 | Path | What it is | Exists today |
 | --- | --- | --- |
-| `traces/` | one sanitized JSON trace per session, versioned by `trace_version` | yes (M1) |
-| `corpus/` | the demo documents as Markdown, referenced by `chunk_id` | yes (M1) |
-| `store/autopsy.rl` | the committed single-file store — the deliverable | yes (M2) |
-| `queries/` | the three demonstration queries | yes (M3) |
-| `src/autopsy/` | the package: command surface and the Relate seam | yes |
-| `tests/` | the pytest suite | yes |
+| `traces/` | one sanitized JSON trace per session, versioned by `trace_version`; `<session>/` sidecars hold long model output | yes (M1) |
+| `corpus/` | the demo documents as Markdown, referenced by `chunk_id` and pinned by `text_sha256` | yes (M1) |
+| `policies/` | the rules as data, one entry per `Policy` node, bound to the chunk that states them | yes (M2) |
+| `store/autopsy.rl` | the committed single-file store — **the deliverable** — plus its readable `.manifest.json` | yes (M2) |
+| `queries/` | the four statements behind the three questions, with the rows each answers | yes (M3) |
+| `src/autopsy/` | the package: the command surface and the Relate seam | yes |
+| `tests/` | the pytest suite, one behaviour per test | yes |
+| `odd/tasks/` | the specification each milestone was built and verified against | yes |
 | `pyproject.toml` · `uv.lock` | dependency manifest and lockfile; the lockfile is the environment | yes |
 | `CONSTITUTION.md` · `PLAN.md` · `DESIGN.md` · `AGENTS.md` | rules, scope and sequencing, design, working conventions | yes |
+
+## What is unverified
+
+Stated here rather than left to be discovered:
+
+- **The viewer does not exist in this cycle.** The committed store, the CLI and the Markdown report are
+  the interface; a viewer that half-works would be worse than none.
+- **The live path does not exist in this cycle.** Everything runs from committed traces: no API key,
+  no network, no live model. Retrieval quality is therefore unmeasured — no recall number, no NDCG, no
+  comparison against a baseline — and no claim is made that the ranking is good.
+- **Principle V is half demonstrated.** Session 3 records a failed call, its error and the retry, so the
+  store shows one node per attempt. The other half — a logic failure aborting the session — is not
+  demonstrated by any committed trace.
+- **Source paths are recorded as spelled.** `build` stores the corpus and trace arguments it was
+  given, so a rebuild with an absolute `--corpus` path answers with an absolute `document_path`.
+  `verify` does not normalize the difference away; the committed bundle carries the relative form.
+- **Concurrency is not supported, it is refused.** The bundle takes an exclusive lock, so two
+  processes reading it at once is a lock error, not a feature. Every command here is sequential.
+- **CI is evidence, not a gate.** The workflow file is committed; a green run on the submitted commit
+  is recorded in `PLAN.md` when it happens, and a run that never happened is reported as such.
