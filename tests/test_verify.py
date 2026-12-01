@@ -156,13 +156,13 @@ def test_a_missing_bundle_is_reported_instead_of_rebuilt_over(
     assert not absent.exists()
 
 
-def test_a_differently_spelled_corpus_root_is_named_in_the_difference(
+def test_a_differently_spelled_corpus_root_is_the_same_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # OW20, pinned so the limitation cannot change silently. `Document.path` records the corpus
-    # argument's own spelling, so this rebuild is the same graph with a different `document_path`.
-    # "the answers differ (1 row(s) committed, 1 rebuilt)" tells a reader nothing they can act on;
-    # naming the field is the difference between a diagnostic and a shrug.
+    # OW20, closed: `Document.path` is the path the document declares in its front matter, not the
+    # corpus argument's spelling, so an absolute root and a relative one are the same store. Before
+    # this, the same graph answered with a different `document_path` and `verify` called it a
+    # difference a reader could not act on.
     _require_binary()
     monkeypatch.chdir(ROOT)
 
@@ -173,27 +173,16 @@ def test_a_differently_spelled_corpus_root_is_named_in_the_difference(
         policies=Path("policies") / "policies.json",
     )
 
-    assert not result.equal
-    assert result.committed_counts == result.rebuilt_counts, (
-        "the graph size is not what differs here, only the recorded path",
-    )
-    assert [difference for difference in result.differences if "document_path" in difference], (
-        result.differences
-    )
-    assert not [
-        difference
-        for difference in result.differences
-        if difference.startswith(("q1b_chain", "q3_uncovered"))
-    ], "only the statements that project document_path can differ: the diagnosis must be precise"
+    assert result.equal, result.differences
+    assert result.committed_counts == result.rebuilt_counts
 
 
-def test_verify_sees_a_trace_path_recorded_from_a_differently_spelled_root(
+def test_a_differently_spelled_traces_root_is_the_same_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # `Session.trace_path` keeps the traces argument's spelling for the same reason `Document.path`
-    # keeps the corpus one, and **no statement in `queries/` projects it** — so before this test,
-    # a bundle carrying absolute trace paths passed `verify` as equal. A check that cannot see a
-    # field the build writes is not checking the store; it is checking four statements about it.
+    # `Session.trace_path` is the declaration in the trace, so the absolute root names `traces/s1.json`
+    # too. No statement in `queries/` projects that field, which is why `verify` compares it through
+    # its own statement: without that, this rebuild passed as equal while naming another path.
     _require_binary()
     monkeypatch.chdir(ROOT)
 
@@ -204,11 +193,8 @@ def test_verify_sees_a_trace_path_recorded_from_a_differently_spelled_root(
         policies=Path("policies") / "policies.json",
     )
 
-    assert not result.equal
+    assert result.equal, result.differences
     assert result.committed_counts == result.rebuilt_counts
-    assert [difference for difference in result.differences if "trace_path" in difference], (
-        result.differences
-    )
 
 
 def test_normalization_removes_order_only_where_a_set_was_declared() -> None:

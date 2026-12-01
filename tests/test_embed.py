@@ -33,10 +33,17 @@ _SHIPPING = "Shipping is free of charge for orders above 50 EUR in the demo stor
 
 
 def _write(root: Path, doc_id: str, title: str, body: str) -> Path:
-    """Write one corpus file with the front matter `corpus.load_document` requires."""
+    """Write one corpus file with the front matter `corpus.load_document` requires.
+
+    The declaration is `corpus/<doc_id>.md`, which is where this fixture puts the file: §4.1 / OW20
+    make the declared path required and the loader refuses one that does not match the file reached.
+    """
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"{doc_id}.md"
-    path.write_text(f"---\ndoc_id: {doc_id}\ntitle: {title}\n---\n{body}\n", encoding="utf-8")
+    path.write_text(
+        f"---\ndoc_id: {doc_id}\ntitle: {title}\npath: corpus/{doc_id}.md\n---\n{body}\n",
+        encoding="utf-8",
+    )
     return path
 
 

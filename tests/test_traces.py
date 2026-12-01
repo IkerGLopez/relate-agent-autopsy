@@ -14,13 +14,14 @@ than it saves.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from autopsy.sanitize import REDACTED, SanitizationError
-from autopsy.traces import SUPPORTED_VERSIONS, TraceError, load_trace, load_traces
+from autopsy.traces import SUPPORTED_VERSIONS, TRACE_VERSION, TraceError, load_trace, load_traces
 from tests.support import renamed_session, write_trace
 
 
@@ -41,12 +42,67 @@ def test_a_well_formed_trace_loads_and_keeps_its_steps(
     assert len(loaded.steps) == 8
     assert [step["step_type"] for step in loaded.steps][:3] == ["retrieve", "tool_call", "error"]
     assert loaded.document["session"]["title"] == "Refund approvals"
+    assert loaded.declared_path == "s1.json"
 
 
-def test_every_supported_version_is_exactly_one(tmp_path: Path) -> None:
-    # §4.2: "1 is the only accepted value". A second version would be a bump
-    # with its own commit (R10), never a silent extra case.
-    assert SUPPORTED_VERSIONS == frozenset({1})
+def test_every_supported_version_is_exactly_two(tmp_path: Path) -> None:
+    # §4.2: one accepted value. Version 2 added the required `session.trace_path` (OW20), which is
+    # why the bump is its own commit (R10) and not an extra case inside v1.
+    assert SUPPORTED_VERSIONS == frozenset({2})
+
+
+def test_a_trace_declares_where_it_lives(sample_trace: dict[str, Any], tmp_path: Path) -> None:
+    # OW20: `Session.trace_path` used to record the `--traces` spelling, so a build from an absolute
+    # root wrote an absolute path into the store. The declaration is the value the store records.
+    path = write_trace(tmp_path, sample_trace, declared="traces/s1.json")
+
+    with pytest.raises(TraceError) as raised:
+        load_trace(path)
+
+    assert raised.value.problems == (
+        "session.trace_path: declared 'traces/s1.json' but the file reached was "
+        f"{path.resolve().as_posix()}",
+    ), raised.value.problems
+
+
+def test_a_declared_trace_path_is_refused_by_shape(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    # Every spelling below would also fail the tail comparison, so the message is the point: the
+    # rule has to say *why* it refused, or curating a trace becomes guesswork (§4.2).
+    cases = {
+        "/traces/s1.json": "must be relative to the tree, not absolute",
+        "traces/../s1.json": "must not contain '', '.' or '..' segments",
+        "./s1.json": "must not contain '', '.' or '..' segments",
+        "traces\\s1.json": "must use '/' as its only separator",
+        "": "must not be empty",
+    }
+
+    for declared, message in cases.items():
+        path = write_trace(tmp_path, sample_trace, declared=declared)
+
+        with pytest.raises(TraceError) as raised:
+            load_trace(path)
+
+        assert raised.value.problems == (f"session.trace_path: {message}",), (
+            declared,
+            raised.value.problems,
+        )
+
+
+def test_an_undeclared_trace_path_is_refused(sample_trace: dict[str, Any], tmp_path: Path) -> None:
+    # D2: the declaration is required in both artefacts, because an optional one would leave OW20
+    # reachable by omitting it, and a bundle whose sessions name nothing is worse than a refused
+    # trace: it looks like provenance and carries none.
+    path = write_trace(tmp_path, sample_trace)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    del document["session"]["trace_path"]
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+
+    with pytest.raises(TraceError) as raised:
+        load_trace(path)
+
+    assert raised.value.problems == ("session.trace_path: missing field",), raised.value.problems
 
 
 def test_a_missing_field_is_reported_with_its_path(
@@ -100,14 +156,16 @@ def test_x_prefixed_keys_are_ignored_and_preserved(
 def test_an_unsupported_version_fails_by_name(
     sample_trace: dict[str, Any], tmp_path: Path
 ) -> None:
-    sample_trace["trace_version"] = 2
+    sample_trace["trace_version"] = TRACE_VERSION + 1
 
     path = write_trace(tmp_path, sample_trace)
     with pytest.raises(TraceError) as raised:
         load_trace(path)
 
-    assert str(raised.value) == f"{path}: unsupported trace_version: 2"
-    assert raised.value.problems == ("trace_version: unsupported trace_version: 2",)
+    assert str(raised.value) == f"{path}: unsupported trace_version: {TRACE_VERSION + 1}"
+    assert raised.value.problems == (
+        f"trace_version: unsupported trace_version: {TRACE_VERSION + 1}",
+    )
 
 
 def test_a_step_type_outside_the_taxonomy_is_a_validation_error(

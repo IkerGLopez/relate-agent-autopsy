@@ -55,6 +55,15 @@ def test_there_are_exactly_three_sessions(traces: dict[str, Trace]) -> None:
     assert {trace.document["sanitizer"]["sanitized"] for trace in traces.values()} == {True}
 
 
+def test_each_committed_trace_declares_where_it_lives(traces: dict[str, Trace]) -> None:
+    # OW20 / §4.2: the declaration is what the store records as `Session.trace_path`, so a judge can
+    # find the file from the bundle without knowing how the build was invoked — and a trace copied
+    # to another directory fails to load instead of quietly renaming itself.
+    for session_id, trace in sorted(traces.items()):
+        assert trace.document["trace_version"] == 2, session_id
+        assert trace.declared_path == f"traces/{trace.path.name}", session_id
+
+
 @pytest.mark.parametrize(
     ("session", "action", "amount", "customer"),
     [

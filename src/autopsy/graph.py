@@ -291,7 +291,7 @@ class _Builder:
             "Document",
             document.content_hash,
             doc_id=document.doc_id,
-            path=document.path.as_posix(),
+            path=document.declared_path,
             title=document.title,
             size_bytes=document.size_bytes,
         )
@@ -315,7 +315,7 @@ class _Builder:
         session = trace.document["session"]
         session_id = str(session["session_id"])
         task = session["task"]
-        where_session = trace.path.as_posix()
+        where_session = trace.declared_path
 
         task_ref = self.acc.node(
             "Task",

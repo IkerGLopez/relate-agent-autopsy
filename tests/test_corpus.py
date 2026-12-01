@@ -28,11 +28,23 @@ from autopsy.corpus import (
 
 CORPUS_DIR = Path(__file__).resolve().parents[1] / "corpus"
 
-_FRONT_MATTER = "---\ndoc_id: doc-alpha\ntitle: Alpha\n---\n"
+_FRONT_MATTER = "---\ndoc_id: doc-alpha\ntitle: Alpha\npath: corpus/a.md\n---\n"
+
+
+def _front_matter(doc_id: str, title: str, declared: str) -> str:
+    """Front matter as a corpus file spells it, declaration included."""
+    return f"---\ndoc_id: {doc_id}\ntitle: {title}\npath: {declared}\n---\n"
 
 
 def _write(tmp_path: Path, name: str, text: str) -> Path:
-    path = tmp_path / name
+    """Write one document where its declaration says it lives.
+
+    Every fixture goes under ``<tmp_path>/corpus/`` because a front matter declares the path from
+    the tree, never from the temporary directory a test happens to use.
+    """
+    directory = tmp_path / "corpus"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -49,7 +61,7 @@ def test_the_digest_is_what_a_trace_records() -> None:
 def test_front_matter_declares_the_identity() -> None:
     declared, body = parse_document(_FRONT_MATTER + "\nThe runbook.\n")
 
-    assert declared == {"doc_id": "doc-alpha", "title": "Alpha"}
+    assert declared == {"doc_id": "doc-alpha", "title": "Alpha", "path": "corpus/a.md"}
     assert body == "The runbook."
 
 
@@ -83,7 +95,9 @@ def test_a_doc_id_is_required_and_shaped() -> None:
     assert "missing 'doc_id'" in str(missing.value)
 
     with pytest.raises(CorpusError) as shaped:
-        parse_document("---\ndoc_id: Doc_Alpha\ntitle: A\n---\nbody\n", "corpus/x.md")
+        parse_document(
+            "---\ndoc_id: Doc_Alpha\ntitle: A\npath: corpus/x.md\n---\nbody\n", "corpus/x.md"
+        )
     assert "does not match" in str(shaped.value)
 
 
@@ -126,22 +140,102 @@ def test_chunk_ids_and_digests_are_deterministic(tmp_path: Path) -> None:
         assert chunk.text_sha256 == text_sha256(chunk.text)
 
 
-def test_the_corpus_loads_in_path_order(tmp_path: Path) -> None:
-    _write(tmp_path, "b.md", "---\ndoc_id: doc-beta\ntitle: B\n---\nbeta\n")
-    _write(tmp_path, "a.md", "---\ndoc_id: doc-alpha\ntitle: A\n---\nalpha\n")
+def test_the_recorded_path_is_the_declared_one_not_the_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OW20: `build` used to record the corpus argument's spelling, so the same documents produced
+    # two different stores depending on how the command was typed. The declaration is what the file
+    # says about itself; the argument is only where the build found it.
+    _write(tmp_path, "refunds.md", _front_matter("doc-poison", "Refunds", "corpus/refunds.md") + "\nbody\n")
 
-    documents = load_corpus(tmp_path)
+    absolute = load_document(tmp_path / "corpus" / "refunds.md")
+    monkeypatch.chdir(tmp_path)
+    relative = load_document(Path("corpus") / "refunds.md")
+
+    assert absolute.declared_path == relative.declared_path == "corpus/refunds.md"
+    assert absolute.path.is_absolute(), "the reached path still says where the build found it"
+    assert not relative.path.is_absolute()
+    assert load_corpus(tmp_path / "corpus")[0].declared_path == "corpus/refunds.md"
+
+
+def test_a_declared_path_that_is_not_where_the_file_is_is_refused(tmp_path: Path) -> None:
+    # A copy under another directory is a different provenance claim, and the digest of the body
+    # cannot see it. §2.1: `path` is descriptive metadata, so it is only worth recording when it is
+    # checked against the file the build actually reached.
+    elsewhere = tmp_path / "shipping" / "refunds.md"
+    elsewhere.parent.mkdir()
+    elsewhere.write_text(
+        _front_matter("doc-poison", "Refunds", "corpus/refunds.md") + "\nbody\n", encoding="utf-8"
+    )
+
+    with pytest.raises(CorpusError) as raised:
+        load_document(elsewhere)
+
+    message = str(raised.value)
+    assert "corpus/refunds.md" in message, message
+    assert "shipping" in message, message
+
+
+def test_a_declared_path_is_a_relative_posix_path() -> None:
+    # The declaration has to be the same string on every machine, so it may not lean on an absolute
+    # root, on `..`, on a backslash or on a leading `./` that a normaliser would silently drop.
+    cases = {
+        "/corpus/refunds.md": "must be relative to the tree, not absolute",
+        "corpus/../refunds.md": "must not contain '', '.' or '..' segments",
+        "./refunds.md": "must not contain '', '.' or '..' segments",
+        "corpus\\refunds.md": "must use '/' as its only separator",
+        "corpus//refunds.md": "must not contain '', '.' or '..' segments",
+    }
+
+    for declared, message in cases.items():
+        with pytest.raises(CorpusError) as raised:
+            parse_document(
+                _front_matter("doc-poison", "Refunds", declared) + "\nbody\n",
+                "corpus/refunds.md",
+            )
+        assert message in str(raised.value), (declared, str(raised.value))
+
+
+def test_the_path_declaration_is_required(tmp_path: Path) -> None:
+    # An optional declaration would leave OW20 reachable by omitting it: the build would fall back
+    # to the argument, which is the defect itself.
+    path = _write(tmp_path, "refunds.md", "---\ndoc_id: doc-poison\ntitle: Refunds\n---\nbody\n")
+
+    with pytest.raises(CorpusError) as raised:
+        load_document(path)
+
+    assert "front matter is missing 'path'" in str(raised.value)
+
+
+def test_an_empty_path_declaration_is_refused(tmp_path: Path) -> None:
+    # `path:` with nothing after it is a declaration that names nothing, and the store would record
+    # it as provenance. Refused by name, the same way the key's absence is.
+    path = _write(
+        tmp_path, "refunds.md", "---\ndoc_id: doc-poison\ntitle: Refunds\npath: \n---\nbody\n"
+    )
+
+    with pytest.raises(CorpusError) as raised:
+        load_document(path)
+
+    assert "front matter is missing 'path'" in str(raised.value)
+
+
+def test_the_corpus_loads_in_path_order(tmp_path: Path) -> None:
+    _write(tmp_path, "b.md", _front_matter("doc-beta", "B", "corpus/b.md") + "beta\n")
+    _write(tmp_path, "a.md", _front_matter("doc-alpha", "A", "corpus/a.md") + "alpha\n")
+
+    documents = load_corpus(tmp_path / "corpus")
 
     assert [document.doc_id for document in documents] == ["doc-alpha", "doc-beta"]
     assert list(chunk_index(documents)) == ["doc-alpha#0", "doc-beta#0"]
 
 
 def test_two_documents_claiming_one_id_are_refused(tmp_path: Path) -> None:
-    _write(tmp_path, "a.md", _FRONT_MATTER + "\none\n")
-    _write(tmp_path, "b.md", _FRONT_MATTER + "\ntwo\n")
+    _write(tmp_path, "a.md", _front_matter("doc-alpha", "A", "corpus/a.md") + "one\n")
+    _write(tmp_path, "b.md", _front_matter("doc-alpha", "A", "corpus/b.md") + "two\n")
 
     with pytest.raises(CorpusError) as raised:
-        load_corpus(tmp_path)
+        load_corpus(tmp_path / "corpus")
 
     assert "duplicate doc_id 'doc-alpha'" in str(raised.value)
 

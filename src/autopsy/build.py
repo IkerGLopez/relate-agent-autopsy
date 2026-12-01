@@ -215,7 +215,7 @@ def manifest(
         "sources": {
             "traces": [
                 {
-                    "path": trace.path.as_posix(),
+                    "path": trace.declared_path,
                     "session_id": str(trace.session_id),
                     "trace_version": int(trace.document["trace_version"]),
                     "steps": len(trace.steps),
@@ -225,7 +225,7 @@ def manifest(
             "corpus": [
                 {
                     "doc_id": document.doc_id,
-                    "path": document.path.as_posix(),
+                    "path": document.declared_path,
                     "title": document.title,
                     "content_hash": document.content_hash,
                     "chunks": len(document.chunks),

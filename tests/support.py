@@ -17,13 +17,14 @@ from typing import Any
 def sample_trace_document() -> dict[str, Any]:
     """Return one well-formed trace document covering all eight step types."""
     return {
-        "trace_version": 1,
+        "trace_version": 2,
         "sanitizer": {"version": 1, "sanitized": True},
         "session": {
             "session_id": "s1",
             "title": "Refund approvals",
             "started_at": "2026-11-26T10:00:00Z",
             "model": "replay:fixture-1",
+            "trace_path": "s1.json",
             "task": {
                 "task_id": "t1",
                 "prompt": "Should we honour the refund request?",
@@ -124,9 +125,20 @@ def sample_trace_document() -> dict[str, Any]:
     }
 
 
-def write_trace(directory: Path, document: dict[str, Any], name: str = "s1.json") -> Path:
-    """Write ``document`` as JSON under ``directory`` and return its path."""
+def write_trace(
+    directory: Path,
+    document: dict[str, Any],
+    name: str = "s1.json",
+    declared: str | None = None,
+) -> Path:
+    """Write ``document`` as JSON under ``directory`` and return its path.
+
+    The declaration follows the write, because §4.2 makes `session.trace_path`
+    required and the loader refuses a trace that declares somewhere else. A test
+    that wants that refusal passes ``declared`` explicitly.
+    """
     directory.mkdir(parents=True, exist_ok=True)
+    document["session"]["trace_path"] = name if declared is None else declared
     path = directory / name
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path

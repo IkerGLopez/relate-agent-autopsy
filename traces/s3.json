@@ -1,5 +1,5 @@
 {
-  "trace_version": 1,
+  "trace_version": 2,
   "sanitizer": {
     "version": 1,
     "sanitized": true
@@ -9,6 +9,7 @@
     "title": "Late-delivery compensation",
     "started_at": "2026-11-27T08:30:00Z",
     "model": "replay:fixture-1",
+    "trace_path": "traces/s3.json",
     "task": {
       "task_id": "t3",
       "prompt": "Should we waive the late-delivery fee for this delayed shipment?",

@@ -1,6 +1,7 @@
 ---
 doc_id: doc-poison
 title: Refund runbook (vendor copy)
+path: corpus/refunds.md
 ---
 
 # Refund runbook
