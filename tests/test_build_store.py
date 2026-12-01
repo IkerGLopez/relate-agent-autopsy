@@ -374,9 +374,18 @@ def test_the_manifest_records_the_counts_and_the_sources() -> None:
     assert recorded["nodes_by_label"]["Chunk"] == 2
     assert recorded["edges_by_type"]["AUTHORIZES"] == 2
     assert [trace["session_id"] for trace in recorded["sources"]["traces"]] == ["s1", "s2", "s3"]
+    assert [trace["path"] for trace in recorded["sources"]["traces"]] == [
+        "traces/s1.json",
+        "traces/s2.json",
+        "traces/s3.json",
+    ], "OW20: the manifest names the declared path, not the root the build was given"
     assert [doc["doc_id"] for doc in recorded["sources"]["corpus"]] == [
         "doc-poison",
         "shipping-faq",
+    ]
+    assert [doc["path"] for doc in recorded["sources"]["corpus"]] == [
+        "corpus/refunds.md",
+        "corpus/shipping-faq.md",
     ]
     assert all(doc["content_hash"].startswith("sha256:") for doc in recorded["sources"]["corpus"])
     assert [policy["policy_id"] for policy in recorded["sources"]["policies"]] == [

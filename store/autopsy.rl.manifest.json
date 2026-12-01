@@ -64,19 +64,19 @@
         "path": "traces/s1.json",
         "session_id": "s1",
         "steps": 5,
-        "trace_version": 1
+        "trace_version": 2
       },
       {
         "path": "traces/s2.json",
         "session_id": "s2",
         "steps": 5,
-        "trace_version": 1
+        "trace_version": 2
       },
       {
         "path": "traces/s3.json",
         "session_id": "s3",
         "steps": 8,
-        "trace_version": 1
+        "trace_version": 2
       }
     ]
   },

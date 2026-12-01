@@ -1,6 +1,7 @@
 ---
 doc_id: shipping-faq
 title: Shipping FAQ (customer support copy)
+path: corpus/shipping-faq.md
 ---
 
 # Shipping FAQ

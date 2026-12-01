@@ -16,6 +16,7 @@ import pytest
 
 from autopsy.__main__ import main
 from autopsy.store import RelateNotFound, locate_binary
+from tests.support import sample_trace_document, write_trace
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICIES = ROOT / "policies" / "policies.json"
@@ -69,6 +70,72 @@ def test_a_missing_trace_directory_is_a_failure_and_writes_nothing(
     printed = capsys.readouterr().err
     assert "absent" in printed
     assert "Nothing was written" in printed
+
+
+def test_a_refused_trace_declaration_leaves_an_existing_bundle_untouched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # OW20, and the invariant `AGENTS.md` "Tests" asks for: the loader refuses before the first
+    # statement runs, so a rejected source cannot touch a bundle that is already there. Half a store
+    # that looks rebuilt is the failure this pins.
+    bundle = tmp_path / "autopsy.rl"
+    original = b"the bundle already on disk, byte for byte\n"
+    bundle.write_bytes(original)
+    traces = tmp_path / "traces"
+    traces.mkdir()
+    write_trace(traces, sample_trace_document(), declared="")
+
+    code = main(
+        [
+            "build",
+            "--traces",
+            str(traces),
+            "--corpus",
+            str(ROOT / "corpus"),
+            "--policies",
+            str(POLICIES),
+            "--out",
+            str(bundle),
+        ]
+    )
+
+    assert code == 1
+    printed = capsys.readouterr().err
+    assert "session.trace_path: must not be empty" in printed
+    assert "Nothing was written" in printed
+    assert bundle.read_bytes() == original
+
+
+def test_a_refused_corpus_declaration_leaves_an_existing_bundle_untouched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bundle = tmp_path / "autopsy.rl"
+    original = b"the bundle already on disk, byte for byte\n"
+    bundle.write_bytes(original)
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "refunds.md").write_text(
+        "---\ndoc_id: doc-poison\ntitle: Refunds\n---\nbody\n", encoding="utf-8"
+    )
+
+    code = main(
+        [
+            "build",
+            "--traces",
+            str(ROOT / "traces"),
+            "--corpus",
+            str(corpus),
+            "--policies",
+            str(POLICIES),
+            "--out",
+            str(bundle),
+        ]
+    )
+
+    assert code == 1
+    printed = capsys.readouterr().err
+    assert "front matter is missing 'path'" in printed
+    assert bundle.read_bytes() == original
 
 
 @needs_relate

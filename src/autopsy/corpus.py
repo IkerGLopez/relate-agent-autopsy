@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
+from autopsy import paths
+
 #: §6.1: characters per chunk and characters shared with the next one. Both are
 #: named constants because the trace digests depend on them.
 CHUNK_CHARS = 400
@@ -26,7 +28,7 @@ CHUNK_OVERLAP = 80
 _CHUNK_STEP = CHUNK_CHARS - CHUNK_OVERLAP
 
 FRONT_MATTER_FENCE = "---"
-FRONT_MATTER_KEYS = frozenset({"doc_id", "title"})
+FRONT_MATTER_KEYS = frozenset({"doc_id", "title", "path"})
 DOC_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -52,11 +54,15 @@ class Document:
     `content_hash` is the digest of the body — the text a session actually read
     — and it is the `Document` node's identity in `DESIGN.md` §1.2: the same
     corpus reached through two paths is one node. `size_bytes` is the file as it
-    sits on disk, front matter included.
+    sits on disk, front matter included. `declared_path` is what the front matter
+    says, and it is the value the store records; `path` is where the build
+    actually found the file, which error messages and `declared_path`'s own check
+    need (OW20).
     """
 
     doc_id: str
     path: Path
+    declared_path: str
     title: str
     content_hash: str
     size_bytes: int
@@ -127,13 +133,18 @@ def parse_document(text: str, origin: str | Path = "<text>") -> tuple[dict[str, 
             raise CorpusError(f"{origin}: duplicate front matter key {name!r}")
         declared[name] = value.strip()
 
-    for required in ("doc_id", "title"):
+    for required in ("doc_id", "title", "path"):
         if not declared.get(required):
             raise CorpusError(f"{origin}: front matter is missing {required!r}")
     if not DOC_ID_PATTERN.match(declared["doc_id"]):
         raise CorpusError(
             f"{origin}: doc_id {declared['doc_id']!r} does not match {DOC_ID_PATTERN.pattern}"
         )
+    # Where the document says it lives (OW20). The path is validated against the file the build
+    # reached, in `load_document`: this half only refuses a spelling no tree could satisfy.
+    problem = paths.shape_problem(declared["path"])
+    if problem is not None:
+        raise CorpusError(f"{origin}: front matter path {declared['path']!r} {problem}")
 
     body = "\n".join(lines[closing + 1 :]).strip("\n")
     if not body:
@@ -150,6 +161,9 @@ def load_document(path: str | Path) -> Document:
         raise CorpusError(f"{document_path}: cannot read the file: {exc}") from exc
 
     declared, body = parse_document(text, document_path)
+    problem = paths.match_problem(declared["path"], document_path)
+    if problem is not None:
+        raise CorpusError(f"{document_path}: front matter path {problem}")
     doc_id = declared["doc_id"]
     windows = chunk_text(body)
     chunks = tuple(
@@ -165,6 +179,7 @@ def load_document(path: str | Path) -> Document:
     return Document(
         doc_id=doc_id,
         path=document_path,
+        declared_path=declared["path"],
         title=declared["title"],
         content_hash=text_sha256(body),
         size_bytes=len(text.encode("utf-8")),

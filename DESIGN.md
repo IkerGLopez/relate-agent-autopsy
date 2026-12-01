@@ -280,12 +280,14 @@ Two errata against this document, observed while pinning the invariants:
   is the only place a natural-language intent is stored, and it is never used to infer an edge.
 - **Document** — a corpus artefact with an immutable content hash. It is the unit of contamination:
   if the text is wrong, every chunk of it is wrong, in every session that read it. Its `path` is
-  descriptive metadata, not identity (`content_hash` is), and it is recorded as the build reached
-  the file: `corpus/refunds.md` under the default `--corpus corpus`, an absolute path if that is
-  what was passed. `Session.trace_path` records its argument the same way. The committed bundle is
-  therefore the reproducible one from the repository root with the default arguments — which is
-  exactly what `autopsy verify` runs — and `verify` names both fields when a rebuild disagrees
-  about them (`PLAN.md` §4, OW20).
+  descriptive metadata, not identity (`content_hash` is), and it is the path the document
+  **declares** in its front matter (`path: corpus/refunds.md`), validated against the file the
+  build reached; `Session.trace_path` is the same declaration, read from the trace
+  (`trace_version` 2). Neither records the argument the build was given, so `--corpus corpus` and
+  `--corpus /abs/corpus` produce the same store, and a copy parked under another directory is
+  refused instead of being recorded as if it were the committed one. The comparison is the tail of
+  the resolved path, part by part, because a file cannot know where the tree holding it was placed
+  (`PLAN.md` §4, OW20 — closed 2026-12-01).
 - **Chunk** — a fixed-size window of a document, the unit that is retrieved, cited and influenced.
   It is the granularity of provenance because it is the granularity the model actually saw.
 - **Retrieval** — one instrumented search: the query string, `k`, the strategy identifier, and the
@@ -668,13 +670,14 @@ in `corpus/` as plain Markdown; the trace references it by `chunk_id` and assert
 
 ```json
 {
-  "trace_version": 1,
+  "trace_version": 2,
   "sanitizer": {"version": 1, "sanitized": true},
   "session": {
     "session_id": "s1",
     "title": "Refund approvals",
     "started_at": "2026-11-26T10:00:00Z",
     "model": "replay:fixture-1",
+    "trace_path": "traces/s1.json",
     "task": {"task_id": "t1", "prompt": "Should we honour the refund request?", "created_at": "..."}
   },
   "steps": [
@@ -724,11 +727,16 @@ The sidecar is subject to the same sanitizer.
 
 ### 4.2 `trace_version` contract
 
-- `trace_version` is an integer, required, and the first field the loader reads. `1` is the only
+- `trace_version` is an integer, required, and the first field the loader reads. `2` is the only
   accepted value; anything else fails with `unsupported trace_version: <n>` and the build stops.
+  Version 2 added the required `session.trace_path` and nothing else.
 - Required at the top level: `trace_version`, `sanitizer`, `session`, `steps`. Required in
   `sanitizer`: `version`, `sanitized`. Required in `session`: `session_id`, `title`, `started_at`,
-  `model`, `task`. Required in `task`: `task_id`, `prompt`.
+  `model`, `trace_path`, `task`. Required in `task`: `task_id`, `prompt`.
+- `session.trace_path` is where the trace says it lives (`traces/s1.json`), and it is the value the
+  store records as `Session.trace_path`. The loader requires the tail of the resolved path to match
+  it, part by part, so a trace moved to another directory fails to load instead of renaming itself.
+  The path must be relative and POSIX-spelled: no leading `/`, no `..`, no backslash.
 - Required per step: `step_id`, `step_type`, `at`. `step_id` is unique within the file and matches
   `^s[0-9]+-[0-9]{2,}$`.
 - **Unknown fields: strict reject.** Any key not named by the contract, at any level, is a
@@ -807,6 +815,14 @@ implementation had to settle, recorded here so a later reader does not re-litiga
 - `doc_id` is declared in corpus front matter, not inferred from the filename: §4.1 names the
   document `doc-poison` while §7 gives its path as `corpus/refunds.md`, and a filename cannot be
   both.
+- `path` is declared too — in the corpus front matter and in the trace (`session.trace_path`) — and
+  the build validates each declaration against the file it actually reached: the tail of the
+  resolved path, compared part by part. Identity stays `content_hash`/`doc_id`; the declaration
+  exists so the recorded path stops being a copy of the command line (OW20, `trace_version` 2).
+  Both declarations are **required**, and an empty value is refused as well: an optional or
+  blank one would leave the defect reachable by omission, so a corpus file without `path` fails
+  with `front matter is missing 'path'` and a trace without `session.trace_path` with
+  `session.trace_path: missing field`.
 - `error.of` accepts a step id or a call id — the example above uses the step id, the §4.3 table
   says call id — and either resolves to the owning `ToolCall`.
 

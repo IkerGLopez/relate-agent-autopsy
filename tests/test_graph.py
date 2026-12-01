@@ -35,7 +35,8 @@ def _corpus(tmp_path: Path) -> tuple[object, dict]:
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     (corpus / "refunds.md").write_text(
-        f"---\ndoc_id: doc-poison\ntitle: Refund runbook\n---\n{_BODY}\n", encoding="utf-8"
+        f"---\ndoc_id: doc-poison\ntitle: Refund runbook\npath: corpus/refunds.md\n---\n{_BODY}\n",
+        encoding="utf-8",
     )
     documents = load_corpus(corpus)
     return documents, chunk_index(documents)

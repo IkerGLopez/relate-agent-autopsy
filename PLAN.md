@@ -513,8 +513,8 @@ declared, not a fresh feature:
    are the reviewed ones. It documents all six variables (the replay binary plus the five live-path
    ones), carries no real value, and matches the resolution order `store.py` implements. Agent tools
    still cannot read that path, and this line is the evidence that they did not have to.
-5. **Still open, unchanged:** OW20 (source paths recorded as spelled), and any platform other than WSL2
-   x86_64 — the second needs a machine this project does not have.
+5. **Still open, unchanged:** any platform other than WSL2 x86_64 — that one needs a machine this
+   project does not have. **OW20 closed the same day** on `fix/m6-ow20-paths`; see §4 and L14.
 
 ### M7 — Submission
 **Window:** Wed 9 Dec → Fri 11 Dec 12:00 CET · **Branch:** `docs/m7-submission` · **Depends on:** M6.
@@ -570,7 +570,8 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW16 | Stretch: viewer | pending | agent | Only inside M6 with a cleared window. |
 | OW17 | Stretch: live path | pending | agent | Same rule; cut before the viewer only if secrets risk outweighs the value. |
 | OW18 | Bump the CI actions off the deprecated Node 20 runtime | **done** | agent | Taken at M6's start with the DoD written first (§3 M6) and closed on `main`: merge `a663fd3`. `aa3baab` changed two `uses:` scalars and nothing else: `actions/checkout@v4` → `@v7.0.1` and `astral-sh/setup-uv@v5` → `@v10.4.0`, both chosen by reading each action's own `action.yml` (`runs.using: node24`) rather than from memory; `setup-uv@v6` still declares `node20` and that repository publishes no moving major tag, which is why the version is exact there. Observed green runs with **0 annotations** (GitHub API, `check-runs/<id>/annotations`): `46707108929` on the branch and `46710558045` on `main`, where `46704525008` and `46704813438` carried the Node 20 warning on the same file. The branch was deleted from `origin` after the merge, the way GitHub's own delete-on-merge does it; the local one is kept, as every merged milestone branch here is. |
-| OW20 | `Document.path` and `Session.trace_path` record the argument that reached the build | pending | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores each source path as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute one; `Session.trace_path` does the same for `--traces`. The committed bundle carries the relative form because `build`'s defaults produce it, so `python -m autopsy verify` from the repository root reproduces it and M4's DoD 2 holds. **Bounded by the follow-up commit that carries this line:** the boundary is now declared in `DESIGN.md` §2.1, `verify` names the differing field instead of saying "the answers differ", and two tests pin both spellings — including `trace_path`, which no demonstration statement projects and which therefore passed `verify` as equal before. The **semantic** fix stays open: it needs a declared path in the corpus front matter or the trace (`trace_version` 1→2), validated against the file the way `text_sha256` already is, plus a rebuild and recommit of the bundle and the observed values in `DESIGN.md` §3/§4. M6 candidate only if the window clears; otherwise it is declared unverified in M7. Numbered 20 because `cab9141`'s message used that identifier before this row existed, so **OW19 is deliberately unused**. |
+| OW20 | `Document.path` and `Session.trace_path` record the argument that reached the build | **done** | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores each source path as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute one; `Session.trace_path` does the same for `--traces`. The committed bundle carries the relative form because `build`'s defaults produce it, so `python -m autopsy verify` from the repository root reproduces it and M4's DoD 2 holds. **Bounded by the follow-up commit that carries this line:** the boundary is now declared in `DESIGN.md` §2.1, `verify` names the differing field instead of saying "the answers differ", and two tests pin both spellings — including `trace_path`, which no demonstration statement projects and which therefore passed `verify` as equal before. The **semantic** fix stays open: it needs a declared path in the corpus front matter or the trace (`trace_version` 1→2), validated against the file the way `text_sha256` already is, plus a rebuild and recommit of the bundle and the observed values in `DESIGN.md` §3/§4. M6 candidate only if the window clears; otherwise it is declared unverified in M7. Numbered 20 because `cab9141`'s message used that identifier before this row existed, so **OW19 is deliberately unused**. **Closed 2026-12-01** on `fix/m6-ow20-paths`: the corpus front matter declares `path` and the trace declares `session.trace_path` (`trace_version` 1→2), both required and both validated against the file the build actually reached — the tail of the resolved path, compared part by part, because a file cannot know where the tree holding it was placed. `build` and the manifest record the declaration, so `--corpus corpus` and `--corpus /abs/corpus` write the same store while the committed spellings stay as they were; a document or trace parked under another directory now fails to load instead of renaming itself. Rebuilt with `uv run python -m autopsy build` (27 nodes, 34 edges, unchanged). Tests, the two `verify` pins and the observed values are recorded in §8 L14 and `odd/tasks/m6-ow20-paths.md`. |
+| OW21 | The manifest's `store` field echoes the `--out` argument | pending | agent | Found by the independent verification of OW20 at M6. The **sources** no longer echo the command line, but `build.manifest` still writes `"store": Path(out).as_posix()`, so one build written to an absolute `--out` and to a relative one produce different manifest bytes. Not a `verify` defect — `verify` compares store contents, and the committed manifest is produced by the default command — and arguably correct, since the manifest describes where *its* bundle lives. Same shape as OW20, opposite side. Taken only if M7 has room; otherwise declared unverified there. |
 
 ---
 
@@ -973,3 +974,44 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   documentation and `assess` reported `reviewDue` false (`under_budget`, medium, 437 lines) with the
   writer's own verification standing. Push was executed only after the human's sentence authorised it,
   and the run was observed rather than assumed: `gh run watch … --exit-status` exited 0.
+
+- **L14 (2026-12-01)** — Human's request, verbatim: *"Vamos a ir con M6. Dime qué se va a hacer y
+  cómo se va a hacer."* The plan was answered in full before any code — what M6 is, which items are
+  open, what each option costs — and the human's answer, verbatim: *"Solo OW20, ya"*. The two stretch
+  items (OW16 viewer, OW17 live path) stay untaken; L3 of `odd/tasks/m6-ow20-paths.md` records why:
+  the window has not opened and OW20 is the only declared defect left.
+
+  **What the fix is.** `Document.path` and `Session.trace_path` stop being a copy of the command
+  line. Each artefact declares where it lives — `path:` in the corpus front matter, `session.
+  trace_path` in the trace, which is what makes this `trace_version` 2 — and the loader validates
+  the declaration against the file it actually reached: the tail of the resolved path, compared part
+  by part, because a file cannot know where the tree holding it was placed. Both declarations are
+  required, since an optional one would leave the defect reachable by omitting it. The build and the
+  manifest write the declared value, so the committed spellings did not move and the judge-facing
+  tables kept their text.
+
+  **The commands, as observed** (WSL2, Python 3.12.3, `relate` v1.3.0, `uv` 0.12.14):
+  - `uv run pytest -q` → `198 passed`, exit 0, against 180 at M5's close.
+  - `uv run python -m autopsy verify` → `store/autopsy.rl: equal — 4 statements, session provenance,
+    27 nodes and 34 relationships agree with a rebuild from the committed sources.`, exit 0.
+  - `uv run python -m autopsy build` → `27 nodes … 34 edges`, the counts the bundle already had;
+    `store/autopsy.rl` was recommitted and its sha256 moved, which any rebuild does.
+  - `uv run python -m autopsy demo` → exit 0, and it still answers `corpus/refunds.md`, so the
+    judge-facing text did not move.
+  - A build with absolute `--corpus`/`--traces` arguments records `corpus/refunds.md`,
+    `corpus/shipping-faq.md`, `traces/s1.json`, `traces/s2.json` and `traces/s3.json` in the
+    manifest: the same values the default invocation writes. That is the defect, gone.
+  - A corpus copy parked under `shipping/` while still declaring `corpus/refunds.md` is refused —
+    exit 1, stderr naming both paths, and no bundle written.
+
+  **Two verification rounds, and what they changed.** The first pass found the unit sound and
+  one real gap: an empty `session.trace_path` was accepted and reached the store as a
+  declaration that names nothing — fixed in the amend. The second found the proof wanting in
+  two places: the shape tests passed with their rule deleted (they now pin the message each
+  refusal produces), and nothing pinned S4's invariant that a rejected source leaves an
+  existing bundle byte-identical (two `tests/test_cli.py` tests now do, and they need no
+  `relate` binary because the loader refuses before the first statement). Mutation evidence,
+  rule by rule, is in `odd/tasks/m6-ow20-paths.md` L7.
+
+  **What is not verified.** Any platform other than WSL2 x86_64, as before. No CI run was made for
+  this branch: push is the human's decision, and this entry describes a local commit.

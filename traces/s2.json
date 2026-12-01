@@ -1,5 +1,5 @@
 {
-  "trace_version": 1,
+  "trace_version": 2,
   "sanitizer": {
     "version": 1,
     "sanitized": true
@@ -9,6 +9,7 @@
     "title": "Duplicate-charge refund",
     "started_at": "2026-11-26T09:12:00Z",
     "model": "replay:fixture-1",
+    "trace_path": "traces/s2.json",
     "task": {
       "task_id": "t2",
       "prompt": "Customer asks for a refund after a duplicate charge",

@@ -25,11 +25,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from autopsy import paths
 from autopsy.sanitize import scrub
 
 #: The only accepted version. A bump is its own commit (R10), never a quiet
 #: extra case in a branch.
-TRACE_VERSION = 1
+TRACE_VERSION = 2
 SUPPORTED_VERSIONS = frozenset({TRACE_VERSION})
 
 STEP_TYPES = frozenset(
@@ -98,13 +99,14 @@ _SCHEMA: dict[str, tuple[frozenset[str], tuple[str, ...], dict[str, str]]] = {
         {"version": "integer", "sanitized": "boolean"},
     ),
     "session": (
-        frozenset({"session_id", "title", "started_at", "model", "task"}),
-        ("session_id", "title", "started_at", "model", "task"),
+        frozenset({"session_id", "title", "started_at", "model", "trace_path", "task"}),
+        ("session_id", "title", "started_at", "model", "trace_path", "task"),
         {
             "session_id": "string",
             "title": "string",
             "started_at": "string",
             "model": "string",
+            "trace_path": "string",
             "task": "object",
         },
     ),
@@ -166,6 +168,11 @@ class Trace:
     @property
     def session_id(self) -> str:
         return str(self.document["session"]["session_id"])
+
+    @property
+    def declared_path(self) -> str:
+        """Where the trace says it lives: the value the store records (OW20)."""
+        return str(self.document["session"]["trace_path"])
 
     @property
     def steps(self) -> tuple[Mapping[str, Any], ...]:
@@ -490,6 +497,25 @@ def _step_path(step: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> s
     raise AssertionError("step not found in its own document")
 
 
+def _declared_path_problems(
+    document: Mapping[str, Any], reached: Path
+) -> tuple[tuple[str, str], ...]:
+    """The ``session.trace_path`` claims this file cannot corroborate (§2.1, OW20).
+
+    A missing or mistyped field is the schema's problem and is reported there; this adds the two
+    claims the schema cannot check on its own: a spelling no tree could satisfy, and a path that
+    is not where the loader found the file.
+    """
+    session = document.get("session")
+    declared = session.get("trace_path") if isinstance(session, dict) else None
+    if not isinstance(declared, str):
+        # The schema reports a missing or mistyped field; anything else is this rule's job, and an
+        # empty string is a declaration that names nothing, not an absent one.
+        return ()
+    problem = paths.shape_problem(declared) or paths.match_problem(declared, reached)
+    return () if problem is None else (("session.trace_path", problem),)
+
+
 def load_trace(path: str | Path) -> Trace:
     """Read, parse and validate one trace file.
 
@@ -520,6 +546,7 @@ def load_trace(path: str | Path) -> Trace:
 
     report = _Report()
     _validate_document(document, report)
+    report.entries.extend(_declared_path_problems(document, trace_path))
     if report.entries:
         raise TraceError(trace_path, report.entries)
 

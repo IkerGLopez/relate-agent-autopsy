@@ -1,5 +1,5 @@
 {
-  "trace_version": 1,
+  "trace_version": 2,
   "sanitizer": {
     "version": 1,
     "sanitized": true
@@ -9,6 +9,7 @@
     "title": "Refund approvals",
     "started_at": "2026-11-26T10:00:00Z",
     "model": "replay:fixture-1",
+    "trace_path": "traces/s1.json",
     "task": {
       "task_id": "t1",
       "prompt": "Should we honour the refund request?",
