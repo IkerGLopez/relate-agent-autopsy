@@ -458,7 +458,7 @@ claim the queries and traces cannot reach. Then, on the human's explicit instruc
 was merged into `main` with `--no-ff` as `a6b1b0a` and pushed (`fb1572f..a6b1b0a`). CI run
 `46704525008` on that commit is **success** in 16s, with the Node 20 deprecation annotation that OW18
 already books. The public-URL clone is therefore no longer unverified in the sense above: the remote
-exists and carries this milestone.
+exists and carries this milestone, and `PLAN.md` §3 M6 records the clone from it that succeeded.
 
 ### M6 — Buffer and stretch window
 **Window:** Sun 6 Dec → Tue 8 Dec · **Branch:** one branch per started item · **Depends on:** M5.
@@ -488,6 +488,33 @@ does with merged milestone branches.
 **Definition of done:** either every previous milestone's DoD re-verified with no open defect, or the
 slippage is fixed and re-verified. Stretch items carry their own DoD written before they start; without
 one they do not start.
+
+**Re-verification, opened 2026-12-01** — the window's first job is this list, in the order the gaps were
+declared, not a fresh feature:
+
+1. **OW18 taken and closed** (`aa3baab`, merge `a663fd3`): green runs with 0 annotations on the branch
+   and on `main`; the remote branch was deleted after the merge, which is what delete-on-merge does.
+2. **M5's public-URL clone, closed by observation.** A clone of
+   `https://github.com/IkerGLopez/relate-agent-autopsy.git` at `edee85a`, on 2026-12-01 in WSL2 with
+   Python 3.12.3, uv 0.12.14 and `relate` v1.3.0, succeeded and `uv sync --frozen` installed the locked
+   environment from it. The substitution the M5 transcript declared is therefore no longer needed by a
+   judge.
+3. **`build` from a fresh clone, closed by observation.** In that clone,
+   `uv run python -m autopsy build --out /tmp/m6-built/autopsy.rl` exited 0 and printed `27 nodes (2
+   Chunk, 3 Decision, 2 Document, 3 Effect, 3 Entity, 1 Policy, 3 Retrieval, 3 Session, 3 Task, 4
+   ToolCall), 34 edges`; `relate info` on the built bundle reports `layout bundle`, `format_version 5`,
+   `node_count 27`, `rel_count 34`, the same 12 indexes and 10 unique constraints; `git status` in the
+   clone stayed empty, so the deliverable was not touched; `autopsy verify` in the same clone answers
+   `equal`. The built bundle's sha256 differs from the committed one (`bc1209bb…` against `3a454f62…`)
+   and that is expected, not a defect: determinism is defined as **normalized query results**
+   (`DESIGN.md` §6.5), never byte equality — `checkpoint_lsn` and `commit_ts` are part of the bytes.
+4. **The environment contract file, closed by the human author's review.** Its content was read by the
+   human, who pasted it here; `git status --short` in the repository is empty, so the committed bytes
+   are the reviewed ones. It documents all six variables (the replay binary plus the five live-path
+   ones), carries no real value, and matches the resolution order `store.py` implements. Agent tools
+   still cannot read that path, and this line is the evidence that they did not have to.
+5. **Still open, unchanged:** OW20 (source paths recorded as spelled), and any platform other than WSL2
+   x86_64 — the second needs a machine this project does not have.
 
 ### M7 — Submission
 **Window:** Wed 9 Dec → Fri 11 Dec 12:00 CET · **Branch:** `docs/m7-submission` · **Depends on:** M6.
