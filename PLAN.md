@@ -474,6 +474,14 @@ the Node 20 runtime, which GitHub is currently forcing onto Node 24 and will eve
 written before it starts: the workflow still parses, a push to `main` produces a green run with the
 annotation gone, and no other step of `.github/workflows/tests.yml` changes in the same commit.
 
+**Taken 2026-12-01**, four days before the window, on `chore/node24-actions` — `aa3baab` changes the two
+`uses:` scalars and nothing else: `actions/checkout@v7.0.1` and `astral-sh/setup-uv@v10.4.0`, both
+chosen by reading each action's own `action.yml` (`runs.using: node24`) instead of trusting a version
+number. `setup-uv@v6` still declares `node20` and that repository publishes no moving major tag, which
+is why the version is exact there. Observed: run `46707108929` on the branch is green in 14s and its
+check run carries **0 annotations**, against the Node 20 warning runs `46704525008` and `46704813438`
+printed on the same file. The DoD half that needs `main` stays open until this branch is merged.
+
 **Definition of done:** either every previous milestone's DoD re-verified with no open defect, or the
 slippage is fixed and re-verified. Stretch items carry their own DoD written before they start; without
 one they do not start.
@@ -531,7 +539,7 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW15 | Devpost submission | pending | human | Target Fri 11 Dec 12:00 CET. |
 | OW16 | Stretch: viewer | pending | agent | Only inside M6 with a cleared window. |
 | OW17 | Stretch: live path | pending | agent | Same rule; cut before the viewer only if secrets risk outweighs the value. |
-| OW18 | Bump the CI actions off the deprecated Node 20 runtime | pending | agent | Maintenance booked into M6 (§3 M6, R11). Observed as an annotation on run `46440482014`, not a failure: the workflow is green today and will break when GitHub removes the runtime. |
+| OW18 | Bump the CI actions off the deprecated Node 20 runtime | **done on `chore/node24-actions`, pending merge to `main`** | agent | Taken at M6's start, four days before the window, with the DoD written first (§3 M6). `aa3baab` changes two `uses:` scalars and nothing else: `actions/checkout@v4` → `@v7.0.1` and `astral-sh/setup-uv@v5` → `@v10.4.0`, both chosen by reading each action's own `action.yml` (`runs.using: node24`) rather than from memory; `setup-uv@v6` still declares `node20`, and that repository publishes no moving major tag, which is why the version is exact. Observed: run `46707108929` on the branch is **success in 14s**, and the check run carries **0 annotations** (GitHub API, `check-runs/<id>/annotations` → `0`), where runs `46704525008` and `46704813438` carried the Node 20 warning on the same file. The DoD's remaining half — a green run on `main` with the annotation gone — stays unverified until this branch is merged, because `main` still pins the older tags. |
 | OW20 | `Document.path` and `Session.trace_path` record the argument that reached the build | pending | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores each source path as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute one; `Session.trace_path` does the same for `--traces`. The committed bundle carries the relative form because `build`'s defaults produce it, so `python -m autopsy verify` from the repository root reproduces it and M4's DoD 2 holds. **Bounded by the follow-up commit that carries this line:** the boundary is now declared in `DESIGN.md` §2.1, `verify` names the differing field instead of saying "the answers differ", and two tests pin both spellings — including `trace_path`, which no demonstration statement projects and which therefore passed `verify` as equal before. The **semantic** fix stays open: it needs a declared path in the corpus front matter or the trace (`trace_version` 1→2), validated against the file the way `text_sha256` already is, plus a rebuild and recommit of the bundle and the observed values in `DESIGN.md` §3/§4. M6 candidate only if the window clears; otherwise it is declared unverified in M7. Numbered 20 because `cab9141`'s message used that identifier before this row existed, so **OW19 is deliberately unused**. |
 
 ---
@@ -568,7 +576,7 @@ the rest are `pending`, each row naming the milestone that closes it.
 | R8 | The deadline compresses: the last day ends at 03:00 CET, and a late defect lands with no buffer. | Freeze Thu 10 Dec 18:00, submit Fri 11 Dec 12:00, keep 15 hours. | Any milestone finishing later than its window's last day → apply the cut list (§3.1) immediately, not at the end. |
 | R9 | The demo is declared done while the store does not regenerate from the committed traces (a hand-built store). | `autopsy verify` is part of the §4 suite and runs on the exact submitted commit. | `verify` reports a difference at freeze → the store is rebuilt from traces or the gap is declared. |
 | R10 | The trace format drifts while traces are already curated, forcing rework. | The format lands in `DESIGN.md` **before** M1 writes traces; format changes are a `trace_version` bump. | A schema change after a trace is committed without a version bump. |
-| R11 | The CI workflow breaks on a runtime GitHub retires rather than on a change of ours: `actions/checkout@v4` and `astral-sh/setup-uv@v5` still target Node 20 and are being forced onto Node 24 today. | Booked as OW18 in M6 (§3 M6) with its DoD written first; CI stays evidence, never a gate (R5). | A warning that becomes a failure, or a red run whose log names a retired runtime. |
+| R11 | The CI workflow breaks on a runtime GitHub retires rather than on a change of ours: `actions/checkout@v4` and `astral-sh/setup-uv@v5` still target Node 20 and are being forced onto Node 24 today. | Booked as OW18 in M6 (§3 M6) with its DoD written first; CI stays evidence, never a gate (R5). **Taken 2026-12-01** on `chore/node24-actions`: run `46707108929` is green with 0 annotations, and `main` changes only when that branch merges. | A warning that becomes a failure, or a red run whose log names a retired runtime. |
 
 ---
 
