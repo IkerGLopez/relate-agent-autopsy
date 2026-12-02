@@ -196,3 +196,18 @@ that read `viewer/app.js` and `viewer/styles.css`), `node --check` exits 0, and 
 not be observed against this commit while the server holds the lock. The last observed full green run is
 214 passed at `815f02e`. A full green run on this commit is owed once the servers are stopped, and it
 is not claimed until then.
+
+L14. (2026-12-02, agent) Closed. The suite that was owed is observed: `uv run pytest -q` reports
+**214 passed, exit 0** on `a9ab5f3`, run with both servers stopped, which is the only condition under
+which it can open the bundle at all. `autopsy verify` answers `equal` on the same tree.
+
+The item closes with one gap declared rather than one gap argued: the human author's second look at the
+Q1B panel still finds it hard to read and chose to defer the design conversation. So the claim that
+stands is the narrow one — the page returns the pinned rows, sends no write statement, keeps every
+request on loopback, leaves the bundle's digest unchanged, and its geometry is verified by computation.
+The claim that does not stand is that the drawing reads well. Reopening it is a redesign of that panel,
+not a fix to it, and it must not be presented as done until someone looks at the result and says so.
+
+Two things this item taught that outlive it: a viewer server and the test suite are mutually exclusive
+because the store takes an exclusive lock (now in `README.md`), and a piped `pytest` hands back the exit
+status of the pipe's last command, which once let a red suite carry a commit that claimed green.
