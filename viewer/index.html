@@ -3,31 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>Agent Autopsy — the committed store, read-only</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
-  <h1>Agent Autopsy</h1>
+  <!-- The mark is drawn from the supplied logo geometry and carries no colour of its own: the ink
+       lives in the stylesheet, with every other value. It is brand, never evidence geometry. -->
+  <h1 class="brand">
+    <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <g class="mark-edge">
+        <path d="M10 31 31 9 54 34 31 55Z"></path>
+        <path d="M31 9V55"></path>
+        <path d="M10 31 54 34"></path>
+      </g>
+      <g class="mark-node">
+        <circle cx="10" cy="31" r="4"></circle>
+        <circle cx="31" cy="9" r="4"></circle>
+        <circle cx="54" cy="34" r="4"></circle>
+        <circle cx="31" cy="55" r="4"></circle>
+      </g>
+    </svg>
+    <span>Agent Autopsy</span>
+  </h1>
+  <p class="tagline">Every decision <em>leaves a trace.</em></p>
   <p class="sub">
     The committed <code>store/autopsy.rl</code>, read through a loopback query endpoint.
     Read-only: this page sends no statement that writes.
   </p>
-  <nav id="presets">
-    <button type="button" data-preset="q1" class="active">Query 1 — why did this decision happen?</button>
-    <button type="button" data-preset="q2">Query 2 — who shares the poisoned document?</button>
-    <button type="button" data-preset="q3">Query 3 — which decisions lack a valid policy?</button>
+  <!-- Numbered investigation tabs. The number names the investigation and the question stays the
+       one the catalogue asks; selection is carried by `aria-current` as well as by weight and fill,
+       so it is never a colour alone. -->
+  <nav id="presets" aria-label="The three queries">
+    <button type="button" data-preset="q1" class="active" aria-current="true"><span class="tab-num" aria-hidden="true">01</span><span class="tab-q">Query 1 — why did this decision happen?</span></button>
+    <button type="button" data-preset="q2"><span class="tab-num" aria-hidden="true">02</span><span class="tab-q">Query 2 — who shares the poisoned document?</span></button>
+    <button type="button" data-preset="q3"><span class="tab-num" aria-hidden="true">03</span><span class="tab-q">Query 3 — which decisions lack a valid policy?</span></button>
   </nav>
 </header>
 
 <main>
-  <section id="banner" hidden></section>
+  <section id="banner" role="alert" hidden></section>
   <section id="params"></section>
   <section id="output"></section>
 </main>
 
 <footer>
-  <span id="status">idle</span>
+  <span id="status" role="status">idle</span>
 </footer>
 
 <script src="app.js"></script>
