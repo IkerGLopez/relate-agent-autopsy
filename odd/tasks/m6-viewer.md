@@ -31,19 +31,20 @@ S10. **G8** — the observation, this task list and its log land in the same com
 
 | ID | Spec | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S2 | **done** — the gate returned, see L6 | |
-| T2 | S1 | done: the DoD and this file, `docs(m6)` | pending commit |
-| T3 | S3 | inline | |
-| T4 | S4 | inline | |
-| T5 | S5 | inline | |
-| T6 | S6 | inline | |
-| T7 | S7 | inline, needs the human's browser | |
-| T8 | S8, S10 | inline | |
-| T9 | S9 | only if T1 or T7 fails | |
+| T1 | S2 | **done** — the gate returned and refuted the route, see L6 | |
+| T2 | S1 | **done** — the DoD and this file | `919a499` |
+| T3 | S1 | **done** — `DESIGN.md` §5 amended to the loopback route, L8 | this commit |
+| T4 | S3 | **done** — no Node dependency at all, because none is needed | this commit |
+| T5 | S4 | **done** — `viewer/queries.json` and the drift guard, L10 | this commit |
+| T6 | S5 | **done** — one row per statement over HTTP v2, L10 | this commit |
+| T7 | S6 | **done** — positions from the identity hash, no clock, no randomness | this commit |
+| T8 | S7 | **open** — the browser observation is the human's (G5) | |
+| T9 | S8, S10 | **done** — 214 passed, `verify` equal, `store/` untouched | this commit |
+| T10 | S9 | not triggered | |
 
-T1 is the gate: it may end the item, so it runs alone and first. Nothing after it starts before it
-returns. T7 cannot be observed by an agent — a browser session with the network disabled is the
-human's to run, and it is the one gate that needs a human in the loop; it is not a failure if it waits.
+T1 was the gate and it could have ended the item, so it ran alone and first. T8 is the one task no
+agent can close: a browser session with the network disabled, plus `sha256 store/autopsy.rl` before and
+after, is the human author's observation. It is not a failure if it waits, but G7 prices the wait.
 
 ## Log
 
@@ -104,3 +105,40 @@ survivors both touch `DESIGN.md` §5, so the route is the human author's call (S
 
 Neither is started until that call is made; G7's deadline (Mon 7 Dec 12:00 CET) is what prices the
 indecision.
+
+L8. (2026-12-02, user, verbatim) "Dale." — authorises the §5 amendment and T3/T4 on `feat/m6-viewer`.
+Route A taken; Route B declined because it would put the graph's content in a second home (§I, §III),
+not because it is expensive.
+
+L9. (2026-12-02, agent) What `relate serve` actually does, observed on the committed bundle with v1.3.0,
+because the amendment had to rest on commands rather than on hope:
+
+- `relate serve -d store/autopsy.rl --read-only --http 7699 --auth none` prints *opened the store
+  read-only — no writer lease and never creates the store; every write fails*. The database name in
+  `POST /db/<name>/query/v2` is **`neo4j`**; `autopsy`, `default`, `relate`, `main` and `store` all
+  answer 404 `DatabaseNotFound`.
+- **Auth is on by default and it writes a file.** Without `--auth`, `serve` generates a token and
+  persists it at `store/autopsy.rl.auth-token` — untracked and not git-ignored, so it would show up
+  beside the deliverable the section is about. The probe created it; it was removed, and
+  `git.exe status store/` is clean again. `--auth none` is what the documented command passes, and the
+  page needs no credential at all because of it.
+- A CORS preflight from `Origin: http://127.0.0.1:8000` answers **204**: loopback origins are allowed
+  by default, so the static server on another port can call the endpoint without `--origin`.
+
+L10. (2026-12-02, agent) Built and observed. `viewer/` is `index.html`, `app.js`, `styles.css` and
+`queries.json` — no `package.json`, no lockfile, no `node_modules`, so G1 is satisfied by having no
+Node dependency at all rather than by pinning one. `node --check viewer/app.js` parses it. The four
+statements, sent exactly as the page sends them, each return one row: `q1a_evidence` and `q1b_chain`
+at `decision_id=d1`, `q2_fanout` at `document_id=doc-poison`, `q3_uncovered` bare — the same rows
+`queries/README.md` records and `tests/test_queries.py` pins. `uv run pytest` is **214 passed**;
+`autopsy verify` answers `equal`; `store/` shows no change.
+
+The drift test earned its place on the first run: it failed, and the failure was real. It compared
+raw bytes, and this repository stores LF blobs while a Windows checkout hands back CRLF, so it would
+have passed here and failed on CI for a reason that has nothing to do with the statement. It now
+compares text, with the reason written in the test.
+
+What is **not** closed: G5 and G7. A browser session with the network disabled, and
+`sha256 store/autopsy.rl` identical before and after it, cannot be observed from here. The page's
+html, css and rendering are verified by the syntax check, the tests and the statement-level evidence,
+and by nothing else until the human author looks.
