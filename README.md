@@ -133,6 +133,35 @@ Environment variables are optional on the replay path. `AUTOPSY_RELATE_BIN` over
 git-ignored; the secrets contract is `.env.example`, committed and authoritative, and `AGENTS.md`
 carries the same table.
 
+## The viewer (M6 stretch, read-only)
+
+`viewer/` is one static directory: no bundler, no framework, no `package.json`, no `node_modules`.
+It reads the committed bundle through a loopback query endpoint, so what it shows is the deliverable
+and never a copy of it (`DESIGN.md` §5, amended 2026-12-02).
+
+Two terminals, from the repository root:
+
+```bash
+relate serve -d store/autopsy.rl --read-only --http 7699 --auth none   # terminal 1
+python -m http.server 8000 --directory viewer                          # terminal 2
+```
+
+Then open <http://127.0.0.1:8000/>. Three presets: the evidence behind one decision (Q1A, and Q1B as
+an ordered path), the sessions that share one document (Q2), and the decisions no valid policy
+covers (Q3). Each panel prints the statement it ran. Every node and edge the page draws comes from a
+result row of that statement, and node positions come from an identity hash, so two reloads of the
+same store produce the same picture.
+
+`--auth none` is not a shortcut. `serve` in its default mode generates a token and persists it at
+`store/autopsy.rl.auth-token`, which puts a file beside the deliverable; the flag is why the
+command above leaves `store/` exactly as committed. If the endpoint is not listening, the page says
+so with that command on screen instead of rendering an empty graph.
+
+Stop that server before running anything that opens the bundle. The committed store takes an
+exclusive lock, so `uv run pytest` while `relate serve` is up fails with
+`storage locked: store/autopsy.rl` — observed 2026-12-02, in 22 tests at once. It is the same
+refusal «What is unverified» describes for two concurrent readers, applied to the viewer's own
+server.
 ## Where the data lives
 
 | Path | What it is | Exists today |
@@ -152,8 +181,12 @@ carries the same table.
 
 Stated here rather than left to be discovered:
 
-- **The viewer does not exist in this cycle.** The committed store, the CLI and the Markdown report are
-  the interface; a viewer that half-works would be worse than none.
+- **The viewer is a read-only extra, not part of the scored deliverable.** `viewer/` reads the
+  committed bundle through `relate serve --read-only --auth none` on loopback, and it answers the four
+  statements with the rows the suite pins — observed 2026-12-02 over HTTP v2: one row each for Q1A and
+  Q1B at `decision_id=d1`, Q2 at `document_id=doc-poison`, and Q3. What is *not* observed yet is a
+  browser session with the network disabled and `sha256 store/autopsy.rl` unchanged across it; until
+  that lands, the page is verified at the statement level only, and `PLAN.md` §3 M6 gate G5 says so.
 - **The live path does not exist in this cycle.** Everything runs from committed traces: no API key,
   no network, no live model. Retrieval quality is therefore unmeasured — no recall number, no NDCG, no
   comparison against a baseline — and no claim is made that the ranking is good.
