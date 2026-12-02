@@ -31,7 +31,7 @@ S10. **G8** — the observation, this task list and its log land in the same com
 
 | ID | Spec | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S2 | inline, read-only research | |
+| T1 | S2 | **done** — the gate returned, see L6 | |
 | T2 | S1 | done: the DoD and this file, `docs(m6)` | pending commit |
 | T3 | S3 | inline | |
 | T4 | S4 | inline | |
@@ -73,3 +73,34 @@ L5. (2026-12-02, agent) `DESIGN.md` §5's premise is unverified, and that is why
 table records no browser or WASM row, `relate --help` offers `serve` (HTTP Query API and MCP), not a
 browser runtime, and the registry names `relate-wasm`, `@relate/wasm` and `relate-db-wasm` all answer
 404. The plain `relate` npm name answers 200 and its identity was not established. G0 is the test.
+
+L6. (2026-12-02, agent) **T1/G0 returned: the artefact exists, the capability does not.**
+`@relate/relate-wasm` is published on npm and **1.3.0 is one of its versions**, exactly the version this
+repository pins; `pnpm add` is not needed to see it, `curl registry.npmjs.org/@relate%2Frelate-wasm`
+lists `1.0.0 … 1.5.0`. Its `relate.d.ts` declares the whole storage surface and it is two entries:
+`new RelateDb(readOnly?)` — *in-memory*, empty — and `RelateDb.open("opfs://<name>", readOnly?)` — an
+OPFS store, dedicated worker only, name restricted to `[A-Za-z0-9_-]{1,64}`. There is no constructor,
+method or `InitInput` that accepts bundle bytes, a path or a URL, and the 1.4.0 and 1.5.0 reference
+docs describe the same two storage modes. So the WASM build **cannot open `store/autopsy.rl`**, which is
+the sentence `DESIGN.md` §5 is built on (*the page opens the committed `store/autopsy.rl` read-only in
+the browser through the WASM build*). Observed, not inferred: the package was downloaded and its
+declaration file read, at the pinned version, so an absent method is the evidence — not a browser that
+failed.
+
+L7. (2026-12-02, agent) G0's own wording gated on *if no browser build exists*, and what happened is
+that the build exists and cannot open the deliverable. That mismatch is left standing in `PLAN.md` and
+corrected here rather than edited back there: a gate rewritten after its result is not a gate. The two
+survivors both touch `DESIGN.md` §5, so the route is the human author's call (S1, S9):
+
+- **Route A, loopback `relate serve`.** The page reads the committed bundle through `POST
+  /db/<name>/query/v2` on `127.0.0.1` (`relate serve -d store/autopsy.rl --read-only --http PORT`,
+  `--origin` allowing the static server's own origin). True to §I: it shows *the* store, not a copy.
+  Contradicts §5's letter (*no server-side component*, *nothing that needs a network at run time*) and
+  needs a §5 amendment. Cheapest to finish and the only route verifiable by inspection.
+- **Route B, in-memory snapshot.** Build a generated `CREATE`/`MERGE` script from the committed bundle
+  and replay it with `executeScript` into `new RelateDb()`; keeps §5's letter, no process, no port. But
+  it puts the graph's content in a second home, which is the drift §5 exists to prevent and a real cost
+  against §III, and it needs a generator plus a digest-pinned drift test. Roughly twice the work.
+
+Neither is started until that call is made; G7's deadline (Mon 7 Dec 12:00 CET) is what prices the
+indecision.
