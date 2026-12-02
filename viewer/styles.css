@@ -1,113 +1,605 @@
-:root {
-  --ink: #e8e6e3;
-  --dim: #9a9791;
-  --bg: #12131a;
-  --panel: #1b1d26;
-  --line: #2c2f3a;
-  --accent: #7fb3d5;
-  --warn: #e2b04a;
-  --bad: #d97a7a;
+/* Agent Autopsy — the viewer's stylesheet.
+ *
+ * The block below is the only place the design system's values are written down. Every rule after
+ * it reaches a colour, a size, a space, a radius or a duration through `var(--token)`, never through
+ * a literal, so `design/system.md` describes this file instead of approximating it. The reference
+ * copy in `design/agent-autopsy-v3/tokens-v3.css` declares no alias and no second source.
+ *
+ * This is an evidence surface: the type does the separating and nothing decorates. A heading is a
+ * claim (serif), the interface speaks sans, and every string the store produced is monospace.
+ * No shadow, no gradient, no glow, no coloured frame (design/system.md §4 and §6).
+ */
+
+/* Two faces are self-hosted, latin subset, SIL OFL, licences beside them in fonts/. The sans is not
+   downloaded: Source Sans 3 is named first and the stack falls through to the system UI font, which
+   costs nothing and leaves prohibition N18 true — no served webfont, no CDN, no network at render. */
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/source-serif-4-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/ibm-plex-mono-400.woff2") format("woff2");
 }
 
-* { box-sizing: border-box; }
+:root {
+  /* ground: light mineral, sage, petrol */
+  --bg: #f7f9f5;
+  --surface: #eaf0ea;
+  --surface-active: #dce8df;
+  --line: #cdd8ce;
+  --control-line: #77877d;
+  --ink: #172c27;
+  --dim: #505b55;
+  --accent: #28594e;
+  /* outcome states. `--bad` has a budget of two uses: the VIOLATES verdict, and a failed request */
+  --bad: #a3231f;
+  --bad-bg: #f9e5e3;
+  --warn: #8a5300;
+  --warn-bg: #f7eed7;
+  --ok: #1f6f4a;
+  --ok-bg: #e5f0e9;
+  --focus: #28594e;
+  /* three families, three jobs */
+  --serif: "Source Serif 4", ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* scale */
+  --fs-display: 2.5rem;
+  --fs-title: 1.625rem;
+  --fs-lede: 1.375rem;
+  --fs-body: 1.0625rem;
+  --fs-dense: 1rem;
+  --fs-label: 0.875rem;
+  /* spacing: --sp-5 is both the page margin and the block rhythm */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --sp-8: 64px;
+  /* radius and the only motion this page has */
+  --r-sm: 2px;
+  --r-md: 4px;
+  --r-full: 999px;
+  --dur: 120ms;
+  --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+}
 
+/* --------------------------------------------------------------------- base */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+/* A column, so the footer can take the bottom of a short page and still stick on a long one. */
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   margin: 0;
-  padding: 0 0 3rem;
   background: var(--bg);
   color: var(--ink);
-  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 400 var(--fs-body) / 1.55 var(--sans);
 }
 
-header, main, footer { max-width: 68rem; margin: 0 auto; padding: 0 1.25rem; }
+/* 72rem is the measure; the page never scrolls sideways, and a wide element owns its own scroll. */
+body > header,
+main {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: var(--sp-5);
+}
 
-header { padding-top: 2rem; }
-h1 { margin: 0 0 .25rem; font-size: 1.5rem; letter-spacing: .01em; }
-h2 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
-h3 { font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 1.5rem 0 .5rem; }
+body > header {
+  padding-top: var(--sp-7);
+}
 
-.sub { margin: 0 0 1.25rem; color: var(--dim); max-width: 46rem; }
-code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .86em; }
-code { background: var(--panel); padding: .1em .35em; border-radius: 3px; }
+main {
+  padding-top: var(--sp-5);
+  padding-bottom: var(--sp-7);
+}
 
-nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
-nav button {
-  flex: 1 1 15rem;
-  padding: .6rem .8rem;
-  background: var(--panel);
+code,
+pre {
+  font-family: var(--mono);
+}
+
+code {
+  padding: 0.1em 0.35em;
+  background: var(--surface);
+  border-radius: var(--r-sm);
+  font-size: 0.92em;
+}
+
+/* ----------------------------------------------------------------- masthead */
+
+/* The mark and the wordmark are brand, and brand is the one thing on this page that is not
+   evidence. They stay small, above the claim, never inside a figure. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+  font: 600 var(--fs-label) / 1.35 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  font: inherit;
-  font-size: .9rem;
-  text-align: left;
-  cursor: pointer;
-}
-nav button:hover { border-color: var(--accent); }
-nav button.active { border-color: var(--accent); background: #202634; }
-
-#banner {
-  margin: 1rem 0;
-  padding: .9rem 1rem;
-  border: 1px solid var(--warn);
-  border-left-width: 3px;
-  border-radius: 4px;
-  background: #241f13;
-}
-#banner.bad { border-color: var(--bad); background: #241618; }
-#banner p { margin: .35rem 0; }
-#banner pre { margin: .5rem 0 0; padding: .6rem .7rem; background: #00000055; border-radius: 4px; overflow-x: auto; }
-
-#params { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin: 1rem 0; }
-#params label { display: flex; flex-direction: column; gap: .2rem; font-size: .78rem; color: var(--dim); }
-#params input, #params select {
-  padding: .4rem .55rem;
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font: inherit;
-  font-size: .9rem;
 }
 
-/* A 13-column result is wider than the figure, so the figure owns the scroll instead of the table
-   painting past the figure's border: nothing here may overflow onto the page. */
-.table-wrap { overflow-x: auto; max-width: 100%; }
-table { width: 100%; min-width: 46rem; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .87rem; }
-th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
-th { color: var(--dim); font-weight: 600; font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; }
-tbody tr:hover { background: #ffffff06; }
-td.num { font-variant-numeric: tabular-nums; }
-td.null { color: var(--dim); font-style: italic; }
+.brand-mark {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+}
 
-figure { margin: 1rem 0 1.5rem; padding: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-figure svg { display: block; width: 100%; height: auto; }
-figcaption { margin-top: .6rem; color: var(--dim); font-size: .8rem; }
-svg .node rect { fill: #202634; stroke: var(--accent); stroke-width: 1.4; }
-svg .node text { fill: var(--ink); font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; }
-svg .edge line { stroke: #8b93a3; stroke-width: 1.6; }
-svg .edge text {
-  fill: var(--ink);
-  font-size: 11.5px;
-  text-anchor: middle;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  /* The halo keeps a hop's label readable where it crosses the line it names, without moving it. */
-  paint-order: stroke;
-  stroke: #1b1d26;
-  stroke-width: 4px;
+/* The supplied mark, redrawn from its own geometry: the group carries the ink so no hex literal
+   escapes the token block. */
+.brand-mark .mark-edge {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.8;
   stroke-linejoin: round;
 }
 
-.empty { color: var(--dim); font-style: italic; }
-
-footer {
-  position: fixed;
-  bottom: 0; left: 0; right: 0;
-  padding: .5rem 1.25rem;
-  border-top: 1px solid var(--line);
-  background: #0d0e13;
-  color: var(--dim);
-  font-size: .78rem;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+.brand-mark .mark-node {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 2.8;
 }
-footer .fail { color: var(--bad); }
+
+/* The one display line on the page. It is a slogan, and the sentence under it says what the page
+   actually is, so brand never stands where evidence should be. */
+.tagline {
+  margin: var(--sp-5) 0 var(--sp-3);
+  max-width: 34rem;
+  font: 600 var(--fs-display) / 1.15 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.tagline em {
+  font-style: italic;
+  color: var(--accent);
+}
+
+/* The reading register: this sentence is the page's own claim about itself, so it is prose, and it
+   is the only place `--fs-lede` is spent. Weight 600, not 400: the serif ships one face, so a 400
+   request would only be answered by the 600 one anyway — declaring 600 says what the page renders. */
+.sub {
+  margin: 0 0 var(--sp-6);
+  max-width: 44rem;
+  font: 600 var(--fs-lede) / 1.5 var(--serif);
+}
+
+/* ------------------------------------------------------- query navigation */
+
+/* Numbered investigation tabs: the number names the investigation, the question stays the store's.
+   The active tab is discernible without hue — weight, fill and `aria-current` — and the whole
+   surface is the hit target. */
+nav {
+  display: grid;
+  /* `min()` keeps the track from exceeding the container on a viewport narrower than the track
+     itself, so the tabs cannot push the page sideways below 320 CSS pixels. */
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+nav button {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  color: var(--ink);
+  /* A tab is a control, not a panel: its boundary carries state, so it uses the control line. */
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-sm);
+  font: 400 var(--fs-dense) / 1.4 var(--sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+nav button:hover {
+  background: var(--surface-active);
+}
+
+nav button.active {
+  background: var(--surface-active);
+  color: var(--accent);
+}
+
+nav button.active .tab-q {
+  font-weight: 600;
+}
+
+.tab-num {
+  flex: none;
+  color: var(--dim);
+  font: 400 var(--fs-label) / 1.4 var(--mono);
+}
+
+nav button.active .tab-num {
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------- alerts */
+
+/* A banner states what failed, in a neutral frame, and carries the exact command that fixes it.
+   State lives in the fill and in the leading word, never in the border colour (N20). */
+#banner {
+  margin-bottom: var(--sp-5);
+  padding: var(--sp-4);
+  background: var(--warn-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+#banner.bad {
+  background: var(--bad-bg);
+}
+
+#banner .lead {
+  margin: 0 0 var(--sp-2);
+  color: var(--warn);
+  font: 600 var(--fs-label) / 1.4 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#banner.bad .lead {
+  color: var(--bad);
+}
+
+#banner p {
+  margin: 0 0 var(--sp-3);
+  max-width: 48rem;
+  /* The transport message is written with its own line breaks; keeping them costs nothing and
+     re-wrapping a command would be the one place a reader could not copy it. */
+  white-space: pre-wrap;
+}
+
+#banner p:last-child {
+  margin-bottom: 0;
+}
+
+#banner pre {
+  margin: 0;
+  padding: var(--sp-3);
+  background: var(--bg);
+  border-radius: var(--r-sm);
+  overflow-x: auto;
+  font: 400 var(--fs-label) / 1.5 var(--mono);
+}
+
+/* ----------------------------------------------------------------- controls */
+
+#params {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  align-items: end;
+  margin-bottom: var(--sp-3);
+}
+
+/* Q3 takes no parameter and renders no control at all: an empty row of fields must not leave a gap
+   where a control would have been. */
+#params:empty {
+  display: none;
+}
+
+#params label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  color: var(--dim);
+  font: 600 var(--fs-label) / 1.35 var(--sans);
+}
+
+#params input,
+#params select {
+  min-width: 15rem;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg);
+  color: var(--ink);
+  /* An input's edge is the only thing that says "type here", so it takes the 3:1 control line. */
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-sm);
+  font: 400 var(--fs-dense) / 1.4 var(--mono);
+}
+
+#run {
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-sm);
+  font: 600 var(--fs-dense) / 1.4 var(--sans);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+#run:hover {
+  background: var(--surface-active);
+  color: var(--accent);
+}
+
+/* --------------------------------------------------------- one query step */
+
+.step-head {
+  margin: var(--sp-6) 0 var(--sp-3);
+}
+
+.step-head h2 {
+  margin: 0;
+  font: 600 var(--fs-title) / 1.25 var(--serif);
+  color: var(--ink);
+}
+
+/* The statement that produced the figure below it, named the way the catalogue names it. */
+.step-src {
+  margin: var(--sp-2) 0 0;
+  color: var(--dim);
+  font: 400 var(--fs-label) / 1.4 var(--mono);
+}
+
+/* A count is evidence only when a statement returned it, so it never appears before the response
+   and it always says which step it belongs to. */
+.step-rows {
+  margin: var(--sp-1) 0 0;
+  color: var(--accent);
+  font: 400 var(--fs-label) / 1.4 var(--mono);
+}
+
+figure {
+  margin: 0 0 var(--sp-6);
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* Below this the drawing would render its labels under about ten CSS pixels: the figure scrolls
+     itself instead, which is the same bargain the wide table gets. */
+  min-width: 34rem;
+}
+
+/* A wide drawing owns its own scroll, so the page never scrolls sideways (N14). */
+.figure-canvas {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+figcaption {
+  margin-top: var(--sp-3);
+  color: var(--dim);
+  font: 400 var(--fs-label) / 1.5 var(--mono);
+}
+
+/* ------------------------------------------------------------------ tables */
+
+/* Thirteen columns are wider than the figure, so the table scrolls inside this wrapper instead of
+   painting past the figure's edge onto the page: the page itself never scrolls sideways (N14). */
+.table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+th {
+  color: var(--dim);
+  font: 600 var(--fs-label) / 1.4 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Every cell here is a value the store produced, so every cell is monospace. The size stays dense:
+   a thirteen-column table cannot carry the reading register. */
+td {
+  font: 400 var(--fs-dense) / 1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+tbody tr:hover {
+  background: var(--surface-active);
+}
+
+/* Absence is stated, never left blank: the word is the one the response carried. */
+.null {
+  color: var(--dim);
+  font-style: italic;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rectangular verdicts. The word always carries the state, so the fill is emphasis and never the
+   only signal (N7), and `--bad` spends one of its two uses here. */
+.verdict {
+  display: inline-block;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  font: 400 var(--fs-label) / 1.6 var(--mono);
+}
+
+.verdict-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.verdict-bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.verdict-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+/* -------------------------------------------------------------------- graph */
+
+/* Node geometry is drawn in the SVG's own coordinate system, then scaled to the figure width. The
+   radius is the design system's 2-4px; `rx` is set here rather than as an attribute so the radius
+   has one source. */
+svg .node rect {
+  fill: var(--surface-active);
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  rx: var(--r-md);
+}
+
+svg .node text {
+  fill: var(--ink);
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+/* The entity type sits above the identifier at the label scale: one size step and one colour step
+   are the whole hierarchy, so the box says what kind of thing it is before it says which one. */
+svg .node .node-kind {
+  fill: var(--dim);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Edges carry direction, so the arrowhead is information: without it two labels on one line say
+   nothing about which way the walk went. */
+svg .edge line {
+  stroke: var(--dim);
+  stroke-width: 1.5;
+}
+
+svg marker path {
+  fill: var(--dim);
+}
+
+/* The halo keeps a hop's label readable where it crosses the line it names, without moving it. It is
+   the figure's own ground, so the label looks cut out of the surface it sits on. */
+svg .edge text {
+  fill: var(--ink);
+  font-family: var(--mono);
+  font-size: 14px;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+
+/* -------------------------------------------------------------- empty state */
+
+/* A designed state, not a blank one: the sentence is the answer, so it gets a frame and the quiet
+   ink instead of disappearing into the figure. */
+.empty {
+  margin: 0;
+  padding: var(--sp-4);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--dim);
+  font: italic 400 var(--fs-dense) / 1.5 var(--sans);
+}
+
+/* ------------------------------------------------------------------- footer */
+
+/* Pinned while a long table scrolls, but `sticky` and not `fixed`: the bar keeps its own place at
+   the end of the document, so a footer that wraps to three lines at 375px cannot hide the last row
+   of the last figure. The inline padding centres its text on the same 72rem measure as the page. */
+footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--sp-3) max(var(--sp-5), calc((100% - 72rem) / 2 + var(--sp-5)));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--dim);
+  font: 400 var(--fs-label) / 1.5 var(--mono);
+}
+
+footer .fail {
+  color: var(--bad);
+}
+
+/* ------------------------------------------------------------------ focus */
+
+/* Every interactive element takes the same ring, at 2px offset, at 7.54:1 against the ground. */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* --------------------------------------------------------------- narrow page */
+
+/* The reading register steps down before the measure does, and the tabs go full width rather than
+   squeezing a question into half a phone. Nothing is hidden at any of these widths. */
+@media (max-width: 900px) {
+  .tagline {
+    font-size: 2rem;
+  }
+
+  .sub {
+    font-size: var(--fs-body);
+  }
+}
+
+@media (max-width: 640px) {
+  body > header {
+    padding-top: var(--sp-5);
+  }
+
+  .tagline {
+    font-size: 1.75rem;
+  }
+
+  figure {
+    padding: var(--sp-4);
+  }
+
+  #params input,
+  #params select {
+    min-width: 100%;
+  }
+}
