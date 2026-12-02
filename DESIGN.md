@@ -837,10 +837,11 @@ implementation had to settle, recorded here so a later reader does not re-litiga
 
 ## 5. Viewer
 
-**Status: out of scope for this cycle.** The committed store plus the CLI and the Markdown report
-*are* the interface (§I, D3). The cut order in §3.1 of the plan puts the viewer first, and a viewer
-that half-works is worse than no viewer, because it invites the claim that the graph is inspectable
-in a browser when it is not.
+**Status: taken in M6 as the stretch item (OW16); not part of the scored deliverable.** The committed
+store plus the CLI and the Markdown report *are* the interface (§I, D3). §3.1 of the plan puts the
+viewer first among the cuts, and a viewer that half-works is worse than no viewer, because it invites
+the claim that the graph is inspectable in a browser when it is not — so it is taken only with the
+definition of done of §3 M6, gate by gate, and deleted before the freeze if a gate fails.
 
 What a judge does instead, with no extra artefact:
 
@@ -854,18 +855,53 @@ exact Cypher that produced each, and the provenance of the store. It needs no se
 and no network.
 
 **Minimal stretch design**, to be attempted only if M6 still has two full days after absorbing
-slippage, with its own definition of done written before it starts:
+slippage, with its own definition of done written before it starts. *Taken 2026-12-02: the window
+cleared (OW18, OW20 and OW21 closed on 2026-12-01) and the DoD was written before the first page
+(plan §3 M6, gates G0–G8).*
 
-- One static directory `viewer/`, no bundler, no framework, no dependency beyond the Relate
-  WebAssembly package. Node 22 is used only as the local static server.
-- The page opens the committed `store/autopsy.rl` **read-only in the browser** through the WASM
-  build and runs the same three queries, embedded verbatim from `queries/` so the viewer cannot
-  drift from the catalogue.
+- One static directory `viewer/`, no bundler, no framework, and **no Node dependency at all**: no
+  `package.json`, no `node_modules`, no lockfile. Node 22 or `python -m http.server` only serves
+  files.
+- The page reads the committed `store/autopsy.rl` **read-only** through a loopback Query API —
+  `relate serve -d store/autopsy.rl --read-only --http PORT --auth none`, one statement per request
+  to `POST /db/neo4j/query/v2` — and runs the same three queries, carried verbatim from `queries/`
+  so the viewer cannot drift from the catalogue.
 - Three presets, each rendering a table and, for Q1B and Q2, a force-directed subgraph laid out
   from the query's own result rows. Layout is deterministic: fixed initial positions from the node
   hash, no physics randomness, no time-based animation.
-- No server-side component, no write path, no authentication, nothing that needs a network at run
-  time. If it cannot open the bundle offline, it is not shipped.
+- No write path, no authentication, no credential, no internet, nothing that needs a network beyond
+  loopback. If it cannot read the committed bundle offline, it is not shipped.
+
+**Amended 2026-12-02, before the viewer was written.** The premise this section carried — the page
+opens the bundle *through the WASM build* — is refuted, and the refutation is recorded here so nobody
+attempts it twice. `@relate/relate-wasm` publishes **1.3.0**, exactly the version this repository pins,
+and its `relate.d.ts` offers two storage modes and only two: `new RelateDb(readOnly?)` is an in-memory,
+empty store, and `RelateDb.open("opfs://<name>", readOnly?)` is a dedicated-worker OPFS store whose name
+matches `[A-Za-z0-9_-]{1,64}`. Nothing in that surface accepts bundle bytes, a path or a URL, and the
+1.4.0 and 1.5.0 reference documents describe the same two modes. A WASM page therefore cannot open the
+deliverable: it could only display a reconstruction of the store, which is a second home for the graph's
+content (§I, §III).
+
+What replaces it, observed on 2026-12-02 against the committed bundle with `relate` v1.3.0:
+
+```
+relate serve -d store/autopsy.rl --read-only --http 7702 --auth none
+  → "serve: opened the store read-only — no writer lease and never creates the store"
+POST http://127.0.0.1:7702/db/neo4j/query/v2  {"statement":"RETURN 1 AS n"}  → 200
+  the database name is `neo4j`; every other name answers 404 DatabaseNotFound
+OPTIONS from Origin: http://127.0.0.1:8000  → 204 (loopback origins are allowed by default)
+```
+
+Two claims this section made loosely are now said precisely. *No server-side component* is narrowed to
+what it protects — no external service, no hosted backend, no internet, no credential. The viewer
+already needed a local static server, as this section always said, so the delta is one extra loopback
+listener that `relate` itself owns, in `--read-only` mode. *Nothing that needs a network at run time*
+means no network beyond loopback. And `--auth none` is not a convenience: `serve` in its default mode
+generates a token and persists it at `store/autopsy.rl.auth-token`, which would dirty the directory the
+deliverable lives in — the reason the command above passes the flag.
+
+The cost of the amendment is one extra command in `README.md` and a page that must fail loudly, with
+that command on screen, when the port is not listening.
 - Abandonment rule: if M6 is not clean, the directory is deleted before the freeze; a broken viewer
   under version control is a claim we cannot defend.
 

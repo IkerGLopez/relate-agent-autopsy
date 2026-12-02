@@ -136,8 +136,10 @@ staged by the human author, never by an agent.
   creates and manages the project-local `.venv/` the constitution requires; it replaces `pip`
   and `pip-tools`, not the `relate` CLI, and it adds no server.
 - **Node: none today, and no Node package manager exists in this repository.** The viewer design
-  (§5 of `DESIGN.md`) is one static directory with *no bundler, no framework and no dependency
-  beyond the Relate WebAssembly package*; Node 22 only serves static files.
+  (§5 of `DESIGN.md`) is one static directory with *no bundler, no framework and no Node
+  dependency at all*; Node 22 or `python -m http.server` only serves files, and the page reads the
+  committed bundle through `relate serve --read-only --auth none` on loopback (§5 of `DESIGN.md`,
+  amended 2026-12-02).
 - **If a Node dependency ever becomes necessary, it is `pnpm` — never `npm`, never `yarn`.** The
   first `package.json` arrives together with:
   - `pnpm-workspace.yaml` carrying `minimumReleaseAge: 1440` (24-hour release cooldown; already
