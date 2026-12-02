@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Agent Autopsy — design system v3</title>
+<style>
+  /* Self-hosted, latin subset, SIL OFL. Two files, both under viewer/fonts/ with their licences.
+     If this page is opened where the sibling directory is not served, the fallback chains below
+     render Georgia and Consolas and nothing breaks. */
+  @font-face {
+    font-family: "Source Serif 4";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("../viewer/fonts/source-serif-4-600.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: "IBM Plex Mono";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../viewer/fonts/ibm-plex-mono-400.woff2") format("woff2");
+  }
+
+  /* The same block, value for value, as viewer/styles.css. That file is canonical: it holds the only
+     declaration the page is styled by, and this copy exists so the document reads on its own. */
+  :root {
+    /* ground */
+    --bg: #f7f9f5;
+    --surface: #eaf0ea;
+    --surface-active: #dce8df;
+    --line: #cdd8ce;
+    --control-line: #77877d;
+    --ink: #172c27;
+    --dim: #505b55;
+    --accent: #28594e;
+    /* negative and outcome states */
+    --bad: #a3231f;      --bad-bg: #f9e5e3;
+    --warn: #8a5300;     --warn-bg: #f7eed7;
+    --ok: #1f6f4a;       --ok-bg: #e5f0e9;
+    --focus: #28594e;
+    /* families */
+    --serif: "Source Serif 4", ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+    --sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    /* scale */
+    --fs-display: 2.5rem;
+    --fs-title: 1.625rem;
+    --fs-lede: 1.375rem;
+    --fs-body: 1.0625rem;
+    --fs-dense: 1rem;
+    --fs-label: 0.875rem;
+    /* spacing */
+    --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+    --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
+    /* radius and motion */
+    --r-sm: 2px; --r-md: 4px; --r-full: 999px;
+    --dur: 120ms; --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 var(--fs-body)/1.55 var(--sans);
+  }
+
+  main { max-width: 72rem; margin: 0 auto; padding: 0 var(--sp-5) var(--sp-8); }
+
+  h1 { font: 600 var(--fs-display)/1.15 var(--serif); letter-spacing: -.01em; margin: var(--sp-7) 0 var(--sp-3); }
+  h2 { font: 600 var(--fs-title)/1.25 var(--serif); margin: var(--sp-7) 0 var(--sp-3); }
+  h3 { font: 600 var(--fs-label)/1.35 var(--sans); text-transform: uppercase; letter-spacing: .06em;
+       color: var(--dim); margin: var(--sp-6) 0 var(--sp-2); }
+  p { margin: 0 0 var(--sp-3); max-width: 44rem; }
+  .lede { font: 400 var(--fs-lede)/1.5 var(--serif); max-width: 40rem; margin-bottom: var(--sp-4); }
+  .note { color: var(--dim); font-size: var(--fs-body); max-width: 44rem; }
+  .prov { font: 400 var(--fs-label)/1.5 var(--mono); color: var(--dim); }
+  code { font: 400 .9em var(--mono); background: var(--surface); padding: .1em .35em; border-radius: var(--r-sm); }
+
+  /* A fixture is this document's own illustration. It says so on the page and never ships. */
+  .fixture { display: inline-block; margin: 0 0 var(--sp-3); padding: 0 var(--sp-2);
+             border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+             color: var(--dim); font: 400 var(--fs-label)/1.6 var(--mono); }
+
+  /* 01 palette */
+  .swatches { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--sp-3); }
+  .swatch { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .chip { height: 3.25rem; border-radius: var(--r-sm); border: 1px solid var(--line); margin-bottom: var(--sp-3); }
+  .tok { font: 400 var(--fs-label)/1.4 var(--mono); }
+  .hex { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--dim); }
+  .use { font-size: var(--fs-label); color: var(--dim); margin-top: var(--sp-2); }
+  .ratio { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--accent); margin-top: var(--sp-2); }
+
+  /* 02 type */
+  .families { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--sp-3); margin-bottom: var(--sp-5); }
+  .family { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .family .sample { font-size: 1.6rem; margin-bottom: var(--sp-2); }
+  .f-serif .sample { font-family: var(--serif); font-weight: 600; }
+  .f-sans .sample { font-family: var(--sans); }
+  .f-mono .sample { font-family: var(--mono); font-size: 1.25rem; }
+
+  .ramp { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+  .ramp-row { display: grid; grid-template-columns: 11rem minmax(0,1fr); gap: var(--sp-4);
+              align-items: baseline; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+  .ramp-row:last-child { border-bottom: 0; }
+  .ramp-row > span { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--dim); }
+
+  /* 03 spacing and radius */
+  .spacing { display: grid; gap: var(--sp-2); }
+  .sp { display: grid; grid-template-columns: 5rem 4rem minmax(0,1fr); gap: var(--sp-3); align-items: center;
+        font: 400 var(--fs-label)/1.4 var(--mono); color: var(--dim); }
+  .sp b { color: var(--ink); font-weight: 400; }
+  .sp .bar { height: .5rem; background: var(--accent); border-radius: var(--r-sm); }
+  .radii { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+  .radius { flex: 1 1 12rem; padding: var(--sp-4); background: var(--surface-active);
+            border: 1px solid var(--line); font: 400 var(--fs-label)/1.5 var(--mono); color: var(--ink); }
+  .r-sm-box { border-radius: var(--r-sm); }
+  .r-md-box { border-radius: var(--r-md); }
+  .r-full-box { border-radius: var(--r-full); border-style: dashed; color: var(--dim); }
+
+  /* 05 components */
+  .demo { padding: var(--sp-4); background: var(--bg); border: 1px solid var(--line);
+          border-radius: var(--r-md); margin-bottom: var(--sp-4); }
+
+  .brand { display: flex; align-items: center; gap: var(--sp-3); margin: 0;
+           font: 600 var(--fs-label)/1.35 var(--sans); letter-spacing: .14em;
+           text-transform: uppercase; color: var(--ink); }
+  .brand-mark { flex: none; width: 2.25rem; height: 2.25rem; }
+  .brand-mark .mark-edge { fill: none; stroke: var(--accent); stroke-width: 2.8; stroke-linejoin: round; }
+  .brand-mark .mark-node { fill: var(--bg); stroke: var(--accent); stroke-width: 2.8; }
+
+  .tagline { margin: 0 0 var(--sp-2); max-width: 34rem;
+             font: 600 var(--fs-display)/1.15 var(--serif); letter-spacing: -.01em; }
+  .tagline em { font-style: italic; color: var(--accent); }
+
+  nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--sp-2); margin: 0; }
+  nav button {
+    display: flex; align-items: baseline; gap: var(--sp-3);
+    padding: var(--sp-3) var(--sp-4);
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--control-line); border-radius: var(--r-sm);
+    font: 400 var(--fs-dense)/1.4 var(--sans); text-align: left; cursor: pointer;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  nav button:hover { background: var(--surface-active); }
+  nav button.active { background: var(--surface-active); color: var(--accent); }
+  nav button.active .tab-q { font-weight: 600; }
+  .tab-num { flex: none; color: var(--dim); font: 400 var(--fs-label)/1.4 var(--mono); }
+  nav button.active .tab-num { color: var(--accent); }
+
+  .step-head { margin: 0 0 var(--sp-3); }
+  .step-head h4 { margin: 0; font: 600 var(--fs-title)/1.25 var(--serif); color: var(--ink); }
+  .step-src { margin: var(--sp-2) 0 0; color: var(--dim); font: 400 var(--fs-label)/1.4 var(--mono); }
+  .step-rows { margin: var(--sp-1) 0 0; color: var(--accent); font: 400 var(--fs-label)/1.4 var(--mono); }
+
+  .table-wrap { overflow-x: auto; max-width: 100%; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line);
+           white-space: nowrap; vertical-align: top; }
+  th { font: 600 var(--fs-label)/1.4 var(--sans); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  td { font: 400 var(--fs-dense)/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  tbody tr:hover { background: var(--surface-active); }
+  td.null { color: var(--dim); font-style: italic; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .verdict { display: inline-block; padding: 0 var(--sp-2); border-radius: var(--r-sm);
+             font: 400 var(--fs-label)/1.6 var(--mono); }
+  .verdict-warn { background: var(--warn-bg); color: var(--warn); }
+  .verdict-bad { background: var(--bad-bg); color: var(--bad); }
+  .verdict-ok { background: var(--ok-bg); color: var(--ok); }
+
+  .alert { padding: var(--sp-4); background: var(--warn-bg); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .alert.bad { background: var(--bad-bg); }
+  .alert .lead { margin: 0 0 var(--sp-2); color: var(--warn);
+                 font: 600 var(--fs-label)/1.4 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+  .alert.bad .lead { color: var(--bad); }
+  .alert p { margin: 0 0 var(--sp-3); max-width: 48rem; white-space: pre-wrap; }
+  .alert p:last-child { margin-bottom: 0; }
+  .alert pre { margin: 0; padding: var(--sp-3); background: var(--bg); border-radius: var(--r-sm);
+               overflow-x: auto; font: 400 var(--fs-label)/1.5 var(--mono); }
+
+  .fields { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: end; }
+  .fields label { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--dim);
+                  font: 600 var(--fs-label)/1.35 var(--sans); }
+  .fields input { min-width: 15rem; padding: var(--sp-2) var(--sp-3); background: var(--bg); color: var(--ink);
+                  border: 1px solid var(--control-line); border-radius: var(--r-sm);
+                  font: 400 var(--fs-dense)/1.4 var(--mono); }
+  .run { padding: var(--sp-2) var(--sp-4); background: var(--surface); color: var(--ink);
+         border: 1px solid var(--control-line); border-radius: var(--r-sm);
+         font: 600 var(--fs-dense)/1.4 var(--sans); cursor: pointer; }
+  .run:hover { background: var(--surface-active); color: var(--accent); }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  figure { margin: 0; padding: var(--sp-5); background: var(--surface);
+           border: 1px solid var(--line); border-radius: var(--r-md); }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { margin-top: var(--sp-3); color: var(--dim); font: 400 var(--fs-label)/1.5 var(--mono); }
+  svg .node rect { fill: var(--surface-active); stroke: var(--accent); stroke-width: 1.4; rx: var(--r-md); }
+  svg .node text { fill: var(--ink); font-family: var(--mono); font-size: 14px; }
+  svg .node .node-kind { fill: var(--dim); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  svg .edge line { stroke: var(--dim); stroke-width: 1.5; }
+  svg marker path { fill: var(--dim); }
+  svg .edge text { fill: var(--ink); font-family: var(--mono); font-size: 14px; text-anchor: middle;
+                   paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+
+  .scroll-demo { padding: 0; overflow: hidden; }
+  .scroll-body { max-height: 7rem; overflow-y: auto; padding: 0 var(--sp-4); }
+  .scroll-body p { margin: var(--sp-3) 0; }
+  .demo-footer { position: sticky; bottom: 0; margin: 0; padding: var(--sp-3) var(--sp-4);
+                 border-top: 1px solid var(--line); background: var(--surface); color: var(--dim);
+                 font: 400 var(--fs-label)/1.5 var(--mono); max-width: none; }
+
+  /* 04 patterns */
+  .patterns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--sp-3); }
+  .pattern { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .pattern h4 { margin: 0 0 var(--sp-1); font: 400 var(--fs-label)/1.4 var(--mono); }
+  .pattern .where { font-size: var(--fs-label); color: var(--dim); margin-bottom: var(--sp-3); }
+  .sk { display: grid; gap: var(--sp-1); }
+  .sk div { border-radius: var(--r-sm); background: var(--surface-active); }
+  .sk .t { height: .55rem; width: 55%; background: var(--line); }
+  .sk .t2 { height: .4rem; width: 38%; background: var(--line); }
+  .sk .blk { height: 3.5rem; }
+  .sk .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); }
+  .sk .row div { height: 3.5rem; }
+  .sk .split { display: grid; grid-template-columns: 1fr 2fr; gap: var(--sp-1); }
+  .sk .split div { height: 3.5rem; }
+  .sk .lines { display: grid; gap: var(--sp-1); }
+  .sk .lines div { height: .4rem; background: var(--line); }
+
+  /* 06 prohibitions */
+  .grid-no { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--sp-2); }
+  .no { display: grid; grid-template-columns: 2.25rem minmax(0,1fr); gap: var(--sp-2);
+        padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-label); }
+  .no > span:first-child { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--bad); }
+  .no b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+  .no em { color: var(--dim); font-style: normal; }
+
+  footer { max-width: 72rem; margin: 0 auto; padding: var(--sp-5) var(--sp-5) 0;
+           border-top: 1px solid var(--line); color: var(--dim);
+           font: 400 var(--fs-label)/1.5 var(--mono); }
+
+  @media (max-width: 900px) {
+    .swatches, .families, .patterns, .grid-no { grid-template-columns: minmax(0,1fr); }
+    h1 { font-size: 2rem; }
+  }
+  @media (max-width: 640px) {
+    .ramp-row { grid-template-columns: minmax(0,1fr); gap: var(--sp-1); }
+    .sp { grid-template-columns: 3.5rem 3rem minmax(0,1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent Autopsy — design system v3</h1>
+  <p class="lede">A light editorial surface for an evidence page: serif for claims, sans for the
+    interface, monospace for everything the store produced.</p>
+  <p class="prov">design_system v3 · synced 2026-12-03 · canonical source of these tokens:
+    viewer/styles.css · supersedes v2 · implemented in the viewer</p>
+  <p class="note">This page shows the system as built. Every token below is copied from
+    <code>viewer/styles.css</code>, which is the only place a value is written down. A row this
+    document illustrates is labelled a <em>design fixture</em>: it is drawn here for review and no
+    fixture ever reaches <code>viewer/</code>, where every string is either the store's or the
+    page's own label.</p>
+
+  <h2>01 · Palette</h2>
+  <p class="note">Nine surfaces and states, one accent, and a two-use budget on the failure colour.
+    Every ratio below is computed with the WCAG 2.1 formula, not asserted.</p>
+  <div class="swatches">
+    <div class="swatch"><div class="chip" style="background:var(--bg)"></div>
+      <div class="tok">--bg</div><div class="hex">#f7f9f5</div>
+      <div class="use">Page ground. Mineral white, never pure white, to cut projector glare.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface)"></div>
+      <div class="tok">--surface</div><div class="hex">#eaf0ea</div>
+      <div class="use">Figures, quiet blocks, inline code, the footer bar.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface-active)"></div>
+      <div class="tok">--surface-active</div><div class="hex">#dce8df</div>
+      <div class="use">The active tab, a graph node's fill, a hovered table row.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--line)"></div>
+      <div class="tok">--line</div><div class="hex">#cdd8ce</div>
+      <div class="use">Panels and separators. Never a control's edge, never a state.</div>
+      <div class="ratio">1.39:1 on bg · 1.27:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--control-line)"></div>
+      <div class="tok">--control-line</div><div class="hex">#77877d</div>
+      <div class="use">The boundary of a control: a tab, an input, the run button.</div>
+      <div class="ratio">3.57:1 on bg · 3.27:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--ink)"></div>
+      <div class="tok">--ink</div><div class="hex">#172c27</div>
+      <div class="use">Primary text and data values.</div>
+      <div class="ratio">13.90:1 on bg · 12.73:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--dim)"></div>
+      <div class="tok">--dim</div><div class="hex">#505b55</div>
+      <div class="use">Labels, captions, null cells, edges, provenance.</div>
+      <div class="ratio">6.68:1 on bg · 6.11:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--accent)"></div>
+      <div class="tok">--accent</div><div class="hex">#28594e</div>
+      <div class="use">Active state, node stroke, row count. One emphasis per screen.</div>
+      <div class="ratio">7.54:1 on bg · 6.90:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--bad)"></div>
+      <div class="tok">--bad</div><div class="hex">#a3231f</div>
+      <div class="use">Failure colour. Budget: two active uses — VIOLATES, and a failed request.</div>
+      <div class="ratio">6.16:1 on bad-bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--warn)"></div>
+      <div class="tok">--warn</div><div class="hex">#8a5300</div>
+      <div class="use">UNSUPPORTED verdicts and advisory notes.</div>
+      <div class="ratio">5.48:1 on warn-bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--ok)"></div>
+      <div class="tok">--ok</div><div class="hex">#1f6f4a</div>
+      <div class="use">covered — reserved; no current statement returns it.</div>
+      <div class="ratio">5.24:1 on ok-bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--focus)"></div>
+      <div class="tok">--focus</div><div class="hex">#28594e</div>
+      <div class="use">The focus ring, and only the focus ring.</div>
+      <div class="ratio">7.54:1 on bg</div></div>
+  </div>
+  <p class="note" style="margin-top:var(--sp-3)">Two line tokens, two jobs. A control's edge must
+    clear 3:1 against the ground, so it takes <code>--control-line</code>; a panel edge and a row
+    separator carry no such duty, so they take <code>--line</code>. Lifting
+    <code>--line</code> to 3:1 would draw a grid over the page. There is no categorical palette:
+    sessions are identifiers, not categories, and no hue may imply a grouping the store never
+    asserts.</p>
+
+  <h2>02 · Typography</h2>
+  <p class="note">Three families, three jobs. The serif and the mono are self-hosted from
+    <code>viewer/fonts/</code> — 66,516 bytes total, latin subset, SIL OFL, no network call at
+    render time. The sans has not been downloaded: its stack falls through to the system UI font,
+    which costs nothing.</p>
+  <div class="families">
+    <div class="family f-serif"><div class="sample">A claim</div>
+      <div class="tok">--serif</div><div class="use">Source Serif 4, 600, self-hosted. The tagline and section titles only.</div></div>
+    <div class="family f-sans"><div class="sample">The interface</div>
+      <div class="tok">--sans</div><div class="use">Source Sans 3 named first, falling through to the system UI font. Prose, labels, controls.</div></div>
+    <div class="family f-mono"><div class="sample">doc-poison#0</div>
+      <div class="tok">--mono</div><div class="use">IBM Plex Mono, 400 only, self-hosted. Commands, values, tokens, cells.</div></div>
+  </div>
+  <div class="ramp">
+    <div class="ramp-row"><span>--fs-display 40px</span><div style="font:600 var(--fs-display)/1.15 var(--serif);letter-spacing:-.01em">Every decision leaves a trace.</div></div>
+    <div class="ramp-row"><span>--fs-title 26px</span><div style="font:600 var(--fs-title)/1.25 var(--serif)">Q1A — the evidence behind one decision</div></div>
+    <div class="ramp-row"><span>--fs-lede 22px</span><div style="font:400 var(--fs-lede)/1.5 var(--serif)">The committed store, read through a loopback query endpoint.</div></div>
+    <div class="ramp-row"><span>--fs-body 17px</span><div style="font-size:var(--fs-body)">Prose in a dense view. Sans, never serif, because this is the interface talking.</div></div>
+    <div class="ramp-row"><span>--fs-dense 16px</span><div style="font:400 var(--fs-dense)/1.4 var(--mono)">doc-poison#0 · s1 · UNSUPPORTED:no_policy</div></div>
+    <div class="ramp-row"><span>--fs-label 14px</span><div style="font:600 var(--fs-label)/1.35 var(--sans);color:var(--dim);text-transform:uppercase;letter-spacing:.06em">CHUNK · DOCUMENT · WITNESS</div></div>
+  </div>
+  <p class="note" style="margin-top:var(--sp-3)">Only weight 400 of the mono exists, so no mono rule
+    asks for 500 or 700: a synthesised face is not in the file. Hierarchy in monospace comes from
+    size and from <code>--ink</code> against <code>--dim</code>. <code>--fs-lede</code> is spent
+    once, on the masthead's provenance sentence; a second 22 px paragraph would flatten the display
+    line above it.</p>
+  <p class="note">The drawing has its own coordinate system. Inside the SVG the identifier is 14 px
+    and the entity type 10 px, so <code>viewer/app.js</code> measures a node box at 8.4 drawing
+    units per identifier character and 6.6 per type character. Change either size here and those
+    constants follow, or a label overflows its box.</p>
+
+  <h2>03 · Layout and rhythm</h2>
+  <p class="note">Twenty-four pixels of outer margin at every width, and the same number as the
+    block rhythm. Content sits on a 72rem measure. Nothing scrolls sideways at the page level.</p>
+  <div class="spacing">
+    <div class="sp"><b>--sp-1</b><span>4px</span><span class="bar" style="width:4px"></span></div>
+    <div class="sp"><b>--sp-2</b><span>8px</span><span class="bar" style="width:8px"></span></div>
+    <div class="sp"><b>--sp-3</b><span>12px</span><span class="bar" style="width:12px"></span></div>
+    <div class="sp"><b>--sp-4</b><span>16px</span><span class="bar" style="width:16px"></span></div>
+    <div class="sp"><b>--sp-5</b><span>24px</span><span class="bar" style="width:24px"></span></div>
+    <div class="sp"><b>--sp-6</b><span>32px</span><span class="bar" style="width:32px"></span></div>
+    <div class="sp"><b>--sp-7</b><span>48px</span><span class="bar" style="width:48px"></span></div>
+    <div class="sp"><b>--sp-8</b><span>64px</span><span class="bar" style="width:64px"></span></div>
+  </div>
+  <p class="note" style="margin-top:var(--sp-4)">Radius: <code>--r-sm</code> is 2 px and takes every
+    control and every chip; <code>--r-md</code> is 4 px and takes figures, alerts and a node's
+    <code>rx</code>; <code>--r-full</code> is declared and unused, because nothing on this page is
+    round and a verdict is a finding, not a tag. Elevation is none: no shadow, no blur, no glow —
+    a panel is separated by surface and a one-pixel rule. Motion is one transition on tabs and the
+    run button, and <code>prefers-reduced-motion</code> removes it rather than shortening it.</p>
+  <div class="radii">
+    <div class="radius r-sm-box">--r-sm · 2px · tabs, inputs, chips</div>
+    <div class="radius r-md-box">--r-md · 4px · figures, alerts, node rx</div>
+    <div class="radius r-full-box">--r-full · 999px · reserved, unused</div>
+  </div>
+
+  <h2>04 · The five patterns</h2>
+  <p class="note">One per screen, alternating, so three screens do not arrive as three tables.</p>
+  <div class="patterns">
+    <div class="pattern"><h4>P1 — canvas and one sentence</h4>
+      <div class="where">the store as a graph · 27 nodes</div>
+      <div class="sk"><div class="t"></div><div class="blk"></div><div class="t2"></div></div></div>
+    <div class="pattern"><h4>P2 — clean table</h4>
+      <div class="where">Q3 · which decisions have no valid policy</div>
+      <div class="sk"><div class="t2"></div><div class="lines"><div></div><div></div><div></div><div></div></div></div></div>
+    <div class="pattern"><h4>P3 — asymmetric grid</h4>
+      <div class="where">Q1A · the cited chunk left, the path right</div>
+      <div class="sk"><div class="t2"></div><div class="split"><div></div><div></div></div></div></div>
+    <div class="pattern"><h4>P4 — figure and context line</h4>
+      <div class="where">2 of 3 sessions · one number, its source named</div>
+      <div class="sk"><div class="t"></div><div class="t2"></div></div></div>
+    <div class="pattern"><h4>P5 — short text block</h4>
+      <div class="where">provenance and the four Unverified lines</div>
+      <div class="sk"><div class="lines"><div></div><div></div><div></div><div></div><div></div></div></div></div>
+  </div>
+
+  <h2>05 · Components</h2>
+
+  <h3>Brand — the mark and the wordmark, never evidence</h3>
+  <div class="demo">
+    <h4 class="brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <g class="mark-edge">
+          <path d="M10 31 31 9 54 34 31 55Z"></path>
+          <path d="M31 9V55"></path>
+          <path d="M10 31 54 34"></path>
+        </g>
+        <g class="mark-node">
+          <circle cx="10" cy="31" r="4"></circle>
+          <circle cx="31" cy="9" r="4"></circle>
+          <circle cx="54" cy="34" r="4"></circle>
+          <circle cx="31" cy="55" r="4"></circle>
+        </g>
+      </svg>
+      <span>Agent Autopsy</span>
+    </h4>
+    <p class="note" style="margin:var(--sp-3) 0 0">The supplied graph mark, redrawn inline so it
+      carries no colour of its own and no external asset. It is brand, and brand is the one thing on
+      the page that is not evidence: it stays above the claim and never inside a figure.</p>
+  </div>
+
+  <h3>Tagline — the one display line, a slogan and not a claim</h3>
+  <div class="demo">
+    <p class="tagline">Every decision <em>leaves a trace.</em></p>
+    <p class="note" style="margin:0">Serif 600 at 40 px, spent once per page. The sentence under it
+      says what the page actually is, so brand never stands where evidence should be.</p>
+  </div>
+
+  <h3>Numbered tabs — selection is never hue alone</h3>
+  <div class="demo"><nav id="presets" aria-label="The three queries">
+    <button type="button" data-preset="q1" class="active" aria-current="true"><span class="tab-num" aria-hidden="true">01</span><span class="tab-q">Query 1 — why did this decision happen?</span></button>
+    <button type="button" data-preset="q2"><span class="tab-num" aria-hidden="true">02</span><span class="tab-q">Query 2 — who shares the poisoned document?</span></button>
+    <button type="button" data-preset="q3"><span class="tab-num" aria-hidden="true">03</span><span class="tab-q">Query 3 — which decisions lack a valid policy?</span></button>
+  </nav></div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">The number names the investigation and
+    the question stays the one the catalogue asks. Active: <code>--surface-active</code> fill,
+    <code>--accent</code> text, question at weight 600, and <code>aria-current="true"</code> on the
+    button, so a reader who cannot see the fill still knows which investigation is open. The border
+    is <code>--control-line</code>, because a tab is a control.</p>
+
+  <h3>One step, one contract</h3>
+  <div class="demo"><div class="step-head">
+    <h4>Q1A — the evidence behind one decision</h4>
+    <p class="step-src">queries/q1a_evidence.cypher</p>
+    <p class="step-rows">2 rows</p>
+  </div>
+  <p class="note" style="margin:0">The statement file is named before the request goes out; the row
+    count is appended only after a response returned it. A number on this page exists once the
+    store has produced it, so a failed request leaves no count behind.</p></div>
+
+  <h3>Table — monospace cells, quiet headers</h3>
+  <div class="demo">
+    <p class="fixture">Design fixture — illustrative values, not returned by the store.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>chunk</th><th>document</th><th>witness</th><th>read in</th></tr></thead>
+      <tbody>
+        <tr><td>doc-poison#0</td><td>corpus/refunds.md</td><td>context</td><td>s1, s2</td></tr>
+        <tr><td class="null">null</td><td>corpus/shipping-faq.md</td><td>cited</td><td>s3</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">Cells mono at 16 px with tabular
+    figures; headers sans 600 at 14 px, uppercase, in <code>--dim</code>. A null keeps the word
+    <code>null</code> in dim italic — never an em dash, never blank, because the response's own
+    word is the evidence. The wrapper scrolls, so thirteen columns never push the page sideways.</p>
+
+  <h3>Figure — two-slot nodes, one arrow per hop</h3>
+  <div class="demo">
+    <p class="fixture">Design fixture — the drawing below is illustrative and is not live evidence.</p>
+    <figure>
+      <!-- Two slots per node: the entity type small above in `node-kind`, the identifier at full size
+           below. The identifier text carries `node-id` in both, so the slot has a name to select. -->
+      <svg viewBox="0 0 640 110" aria-hidden="true" focusable="false">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z"></path>
+          </marker>
+        </defs>
+        <g class="edge">
+          <line x1="164" y1="70" x2="219" y2="70" marker-end="url(#ah)"></line>
+          <text x="191" y="62">READ</text>
+          <line x1="419" y1="70" x2="484" y2="70" marker-end="url(#ah)"></line>
+          <text x="451" y="62">INFLUENCED</text>
+        </g>
+        <g class="node">
+          <rect x="40" y="50" width="120" height="40"></rect>
+          <text class="node-kind" x="100" y="65" text-anchor="middle">Session</text>
+          <text class="node-id" x="100" y="83" text-anchor="middle">s1</text>
+        </g>
+        <g class="node">
+          <rect x="225" y="50" width="190" height="40"></rect>
+          <text class="node-kind" x="320" y="65" text-anchor="middle">Chunk</text>
+          <text class="node-id" x="320" y="83" text-anchor="middle">doc-poison#0</text>
+        </g>
+        <g class="node">
+          <rect x="490" y="50" width="140" height="40"></rect>
+          <text class="node-kind" x="560" y="65" text-anchor="middle">Decision</text>
+          <text class="node-id" x="560" y="83" text-anchor="middle">d1</text>
+        </g>
+      </svg>
+      <figcaption>s1: Session —READ→ Chunk —INFLUENCED→ Decision (2 hops)</figcaption>
+    </figure>
+  </div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">A node is 40 drawing units tall:
+    <code>--surface-active</code> fill, <code>--accent</code> 1.4 stroke, <code>rx</code> from
+    <code>--r-md</code>. The type sits at 10 px uppercase in <code>--dim</code>, the identifier at
+    14 px in <code>--ink</code>. Edges are <code>--dim</code> at 1.5, their labels 14 px with a
+    5 px surface halo so a label crossing its own line stays readable. Q1B puts one arrowhead per
+    hop because direction is part of the answer; Q2 draws none, because an aggregate asserts no
+    order. The caption is also the drawing's accessible name.</p>
+
+  <h3>Verdict chip — rectangular, and the word always carries the state</h3>
+  <div class="demo"><div class="chips">
+    <span class="verdict verdict-warn">UNSUPPORTED:no_policy</span>
+    <span class="verdict verdict-bad">VIOLATES:amount_exceeds</span>
+    <span class="verdict verdict-ok">covered</span>
+  </div></div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">A 2 px radius, no pill: the chip carries
+    the exact token the statement returned, colon included, and the fill is emphasis rather than the
+    only signal. <code>--bad</code> is spent here and on a failed request, nowhere else;
+    <code>covered</code> stays reserved until a row returns it.</p>
+
+  <h3>Alert — neutral frame, state in the fill and the leading word</h3>
+  <div class="demo"><div class="alert bad">
+    <p class="lead">Failure</p>
+    <p>cannot reach the query endpoint — start it from the repository root in another terminal:</p>
+    <pre>relate serve -d store/autopsy.rl --read-only --http 7699 --auth none</pre>
+  </div></div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">The first line is one word —
+    <code>Failure</code> or <code>Notice</code> — uppercase in the state colour; the frame stays
+    <code>--line</code>, because a coloured border is not a state (N20). A message that is a
+    command sits in a <code>--bg</code> block with its own line breaks kept: a re-wrapped command
+    cannot be copied. A banner that cannot name its fix is not finished.</p>
+
+  <h3>Field — the edge is the only thing that says "type here"</h3>
+  <div class="demo"><div class="fields">
+    <label>decision_id<input value="d1"></label>
+    <label>document_id<input value="doc-poison"></label>
+    <button type="button" class="run">Run</button>
+  </div></div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">Label above in <code>--dim</code> sans
+    600; control with a <code>--bg</code> fill, a <code>--control-line</code> border,
+    <code>--r-sm</code> and a monospace value. Every interactive element takes the same focus ring:
+    2 px of <code>--focus</code> at 2 px offset.</p>
+
+  <h3>Footer — sticky, not fixed</h3>
+  <div class="demo scroll-demo">
+    <div class="scroll-body">
+      <p class="prov">a table row of the fixture, kept only to make the bar stick</p>
+      <p class="prov">a second row, so the region can scroll</p>
+      <p class="prov">a third row, so the bar is at the bottom of the visible region</p>
+      <p class="prov">a fourth row, still a design fixture</p>
+      <p class="demo-footer"><span>read 3 row(s) from the committed store in 12 ms — read-only</span></p>
+    </div>
+  </div>
+  <p class="note" style="margin-top:calc(-1 * var(--sp-1))">Scroll the strip above: the bar pins to
+    the bottom of its own region while the rows move. <code>position: sticky</code> and
+    <code>margin-top: auto</code> in a flex column, never <code>fixed</code>: a sticky bar keeps its
+    own space at the end of the document, so a footer that wraps to three lines on a phone cannot
+    hide the last row of the last figure. Its inline padding centres the text on the same 72rem
+    measure as the page. <code>--bad</code> appears here only as the <code>failed</code> status.</p>
+
+  <h2>06 · What must not appear</h2>
+  <p class="note">Twenty-two rules: the first half protects the evidence, the second protects the
+    surface. Each names the failure it prevents.</p>
+  <div class="grid-no">
+    <div class="no"><span>N1</span><span><b>Data the store did not produce</b><em>Illustrative rows baked in as design are a second home for the content — the trap that refuted the WASM premise.</em></span></div>
+    <div class="no"><span>N2</span><span><b>Lorem ipsum or invented counts</b><em>Every visible string is the store's or the page's own label.</em></span></div>
+    <div class="no"><span>N3</span><span><b>A metric no statement answers</b><em>27 nodes is evidence; "graph health 94%" is invention.</em></span></div>
+    <div class="no"><span>N4</span><span><b>More certainty than the report</b><em>Four fixed Unverified lines sit in report.py. No screen may look surer.</em></span></div>
+    <div class="no"><span>N5</span><span><b>Decorative charts</b><em>No pie, donut, gauge, sparkline, or bar whose length is not a value.</em></span></div>
+    <div class="no"><span>N6</span><span><b>A legend for the layout</b><em>The caption names the row it draws.</em></span></div>
+    <div class="no"><span>N7</span><span><b>Color as the only carrier</b><em>Every verdict, witness and state carries its word.</em></span></div>
+    <div class="no"><span>N8</span><span><b>A bare colored dot</b><em>No status light without a label.</em></span></div>
+    <div class="no"><span>N9</span><span><b>Motion that moves data</b><em>No physics, no settling, no counting up. Positions come from a hash.</em></span></div>
+    <div class="no"><span>N10</span><span><b>Motion without a reduced-motion path</b><em>Every transition is removed under prefers-reduced-motion.</em></span></div>
+    <div class="no"><span>N11</span><span><b>A write path or off-loopback traffic</b><em>Read-only, no auth, 127.0.0.1. No exceptions for the demo.</em></span></div>
+    <div class="no"><span>N12</span><span><b>A framework or a build step</b><em>No React, no Tailwind runtime, no bundler, no node_modules.</em></span></div>
+    <div class="no"><span>N13</span><span><b>A second source of truth for the Cypher</b><em>Statements are copied verbatim from queries/ and compared by a test.</em></span></div>
+    <div class="no"><span>N14</span><span><b>Hidden scroll</b><em>No sideways page scroll, no clipped cell.</em></span></div>
+    <div class="no"><span>N15</span><span><b>An icon library or icon font</b><em>An icon is inline SVG drawn for that purpose.</em></span></div>
+    <div class="no"><span>N16</span><span><b>Dark themes</b><em>The ground is light on every screen.</em></span></div>
+    <div class="no"><span>N17</span><span><b>Emojis, anywhere</b><em>Including in data and captions.</em></span></div>
+    <div class="no"><span>N18</span><span><b>Any external URL</b><em>No CDN, no served webfont, no remote image, no beacon. A test walks the three viewer files and rejects every absolute URL but the loopback endpoint and the SVG namespace.</em></span></div>
+    <div class="no"><span>N19</span><span><b>Underlines or rules under a title</b><em>No heading border, no accent bar, no ornamental rule.</em></span></div>
+    <div class="no"><span>N20</span><span><b>Cards with a colored border</b><em>The frame is --line; state lives in the fill and the word.</em></span></div>
+    <div class="no"><span>N21</span><span><b>Shadows, gradients, blur, glow</b><em>A panel is separated by surface and rule.</em></span></div>
+    <div class="no"><span>N22</span><span><b>Icons enclosed in circles</b><em>No badges, no round frames drawn to contain a glyph.</em></span></div>
+  </div>
+
+  <h2>07 · Handoff</h2>
+  <p class="note">Attach <code>design/system.md</code>, name one pattern per screen, and require
+    static HTML: inline CSS and SVG, the three stacks above, the tokens by name, and the three
+    pre-data states — store not served, statement failed, no rows. Reject anything that arrives as a
+    component, a class soup, an icon set, or a page that fetches something. The archived v3 proposal
+    lives in <code>design/agent-autopsy-v3/</code>; <code>design/system.md</code> and this page are
+    canonical, and both describe what ships.</p>
+</main>
+<footer>design/system.html · design system v3 · implemented in viewer/ · no external asset · 22 prohibitions</footer>
+</body>
+</html>
