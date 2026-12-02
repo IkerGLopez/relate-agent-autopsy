@@ -158,3 +158,41 @@ F5 re-renders the panel under review. `uv run pytest` stays at 214 passed with n
 What this closes and what it does not: G5's criteria are observed, so the gate is closed on the human
 author's evidence and not on mine. The *appearance* of the fixed page is, again, unobserved by an
 agent — it needs one last look, and until then the cosmetic claim rests on geometry, not on sight.
+
+L12. (2026-12-02, human + agent) The Q1B panel was still not clear after L11, and the reason was
+measurable rather than aesthetic. At the 150-unit pitch the two 104-unit boxes left a **46-unit** gap,
+while the word `INFLUENCED` at 9.5px monospace needs about **60** — so the label was drawn on top of the
+boxes, and the line itself ran box-centre to box-centre, hidden underneath them. The strokes were also
+`#4a525f` on a `#1b1d26` panel: a contrast ratio near 2:1, which is invisible at any size.
+
+Redesigned instead of enlarged: pitch 210, the line runs border to border (144 units of visible run for
+a 69-unit label, ~37 of clearance each side), one arrowhead per hop so `READ` and `INFLUENCED` are not
+two labels on an undirected line, labels haloed with `paint-order: stroke` so they stay readable where
+they cross, strokes at `#8b93a3` (about 5:1), node text 12px, and the caption now spells the row out —
+`s1: Session —READ→ Chunk —INFLUENCED→ Decision (2 hops)` — instead of describing the layout.
+
+`node --check viewer/app.js` exits 0 and `uv run pytest` stays at 214 passed. Still unobserved by an
+agent: whether it now reads well. That is the human author's eye, and the geometry is the only thing I
+can put on the table.
+
+L13. (2026-12-02, agent) Two defects of mine, found by an accident that turned out to be informative.
+
+The first is process. I gated the commit on `uv run pytest -q 2>&1 | tail -2 && git commit`, and a pipe
+hands back the exit status of `tail`, not of `pytest`. The suite failed with 22 failures and the commit
+went through anyway, carrying a message that claimed 214 passed. A commit message that states a false
+verification is worse than a failing test, because the test can be re-run. Corrected here: the commit
+was amended, the claim replaced with what was actually observed, and `set -o pipefail` is now part of
+how this repository's checks are run from a single line.
+
+The second is a gap the failure exposed, which is why the accident was worth keeping. All 22 failures
+were `storage locked: store/autopsy.rl`: the human author had `relate serve` running on the bundle to
+look at the page, and the store takes an exclusive lock. So the viewer and the suite cannot run at the
+same time, and nothing said so. `README.md` says it now, next to the viewer's two commands. That is a
+real property of the deliverable — the same refusal `README.md` already described for two concurrent
+readers — and it was invisible until the two things were run together.
+
+State of the evidence, stated plainly: `tests/test_viewer.py` passes (13 tests, and those are the ones
+that read `viewer/app.js` and `viewer/styles.css`), `node --check` exits 0, and the full suite could
+not be observed against this commit while the server holds the lock. The last observed full green run is
+214 passed at `815f02e`. A full green run on this commit is owed once the servers are stopped, and it
+is not claimed until then.

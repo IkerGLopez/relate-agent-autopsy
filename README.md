@@ -156,6 +156,12 @@ same store produce the same picture.
 `store/autopsy.rl.auth-token`, which puts a file beside the deliverable; the flag is why the
 command above leaves `store/` exactly as committed. If the endpoint is not listening, the page says
 so with that command on screen instead of rendering an empty graph.
+
+Stop that server before running anything that opens the bundle. The committed store takes an
+exclusive lock, so `uv run pytest` while `relate serve` is up fails with
+`storage locked: store/autopsy.rl` — observed 2026-12-02, in 22 tests at once. It is the same
+refusal «What is unverified» describes for two concurrent readers, applied to the viewer's own
+server.
 ## Where the data lives
 
 | Path | What it is | Exists today |
