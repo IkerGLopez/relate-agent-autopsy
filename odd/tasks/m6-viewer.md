@@ -211,3 +211,17 @@ not a fix to it, and it must not be presented as done until someone looks at the
 Two things this item taught that outlive it: a viewer server and the test suite are mutually exclusive
 because the store takes an exclusive lock (now in `README.md`), and a piped `pytest` hands back the exit
 status of the pipe's last command, which once let a red suite carry a commit that claimed green.
+
+L15. (2026-12-02, human + agent) Delivered. Pushed `61e8a80..5cbbd4c` to `main` after the two things
+that had to precede it: the full suite observed green (214 passed, exit 0, with the servers stopped) and
+RDD's `assess` reporting `reviewDue: false` for the committed range.
+
+The human author then observed the workflow run on `5cbbd4c` as **success**. That matters beyond the
+green tick: it is the first time the viewer's drift test ran on Linux, where the blobs are LF, and it is
+the check that failed on its first run here for comparing raw bytes against a CRLF checkout.
+
+Its identifier is not recorded, and the reason is kept rather than smoothed over: `gh.exe` invoked from
+WSL exits 0 with empty stdout and empty redirection, while `gh auth status` — stderr — prints fine, and
+routing through `cmd.exe` failed on quoting. So this line rests on the human author's observation, which
+this project accepts as evidence, and not on a machine-read run id. `AGENTS.md` now carries the quirk so
+the next reader does not mistake silence for an empty repository.

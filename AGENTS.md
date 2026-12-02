@@ -98,6 +98,10 @@ none of this is written by hand: everything goes through `autopsy.store`.
   `PATH`**: call it by full path. `gh run list -R IkerGLopez/relate-agent-autopsy` and
   `gh run watch <id> --exit-status` are how a workflow result turns into evidence. A workflow that
   fails in 0s with zero jobs means the file did not parse — validate the YAML before blaming a step.
+  **And its stdout does not survive a WSL pipe.** Observed 2026-12-02: `gh run list` exits 0 with
+  empty stdout *and* empty redirection, while `gh auth status` — which writes to stderr — prints
+  normally. Read the exit status and stderr, or run it where stdout is a real Windows handle; do not
+  conclude from silence that a repository has no runs.
 
 ## Style
 

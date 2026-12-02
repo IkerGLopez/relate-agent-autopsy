@@ -594,7 +594,12 @@ records. The same observation found three presentation defects no test here coul
 thirteen-column table painting past its figure, two diagrams drawn small inside a box sized for a
 different coordinate space, and a reload that dropped the selected panel and with it the ability to
 check determinism by hand. They are fixed in the commit that carries this line; the appearance of the
-fixed page is the one thing still unobserved.
+fixed page is the one thing still unobserved. Pushed 2026-12-02 as `61e8a80..5cbbd4c` on `main`, and the human author observed the
+workflow run on `5cbbd4c` as **success** — which is also the first Linux run of the viewer's drift
+test, the one that compares text rather than bytes for exactly this reason. The run's identifier is
+not recorded because it could not be read from this session: `gh.exe` under WSL exits 0 with empty
+stdout (see `AGENTS.md`), so the observation stands as the human author's and is labelled as such.
+
 ### M7 — Submission
 **Window:** Wed 9 Dec → Fri 11 Dec 12:00 CET · **Branch:** `docs/m7-submission` · **Depends on:** M6.
 
