@@ -464,7 +464,7 @@ exists and carries this milestone, and `PLAN.md` §3 M6 records the clone from i
 **Window:** Sun 6 Dec → Tue 8 Dec · **Branch:** one branch per started item · **Depends on:** M5.
 
 This window has two jobs, in this order: absorb slippage from M0–M5, then take stretch items **only if
-the window still has 2 full days**. Stretch items are taken in cut order (see §3.1) and any started item
+the window still has 2 full days**. Stretch items are taken in reverse cut order (see §3.1) and any started item
 must finish inside the window or be reverted before the freeze. Also the window where the human pushes
 and the first GitHub Actions run is observed.
 
@@ -516,6 +516,62 @@ declared, not a fresh feature:
 5. **Still open, unchanged:** any platform other than WSL2 x86_64 — that one needs a machine this
    project does not have. **OW20 closed the same day** on `fix/m6-ow20-paths`; see §4 and L14.
 
+**Stretch selected 2026-12-02, to start Sun 6 Dec — the viewer (§4 OW16). Its definition of done,
+written before it starts:**
+
+**Why this item.** §3.1 is a list of what gets *cut*, and its first entry carries the reason it is
+first: a half-done viewer claims the graph is inspectable in a browser when it is not (`DESIGN.md`
+§5). So that list ranks the damage of a half-finished item, never the value of a finished one, and
+taking it in its own order would start the item most likely to be abandoned. The taking order is its
+reverse, with one exception, and that exception is OW17's own note: the live path is cut before the
+viewer **only if** its secrets risk outweighs its value. It does here — no agent holds
+`AUTOPSY_API_KEY`, the spend is real money, a judge cannot replay a live run, and a run-time network
+would contradict §IV — so the live path is cut first and the viewer is what remains. The
+sentence in this window's opening paragraph now says *reverse*, and §3.1 says what it is: a dropping
+order. That is the whole resolution of the contradiction; no rule was weakened to reach it.
+
+**G0 — feasibility gate, before any page code** (time-box: half a day, decided by Mon 7 Dec 12:00
+CET). Evidence that a browser-runnable Relate build opens `store/autopsy.rl` read-only and offline
+from a `viewer/` directory: the artefact named with its exact version, plus one query answered
+through it. `DESIGN.md` §0 records no browser or WASM probe and `relate --help` offers `serve`, an
+HTTP Query API, not a browser runtime, so §5's *WASM build* is an unverified premise and this gate is
+what tests it. If no browser build exists the item does not continue under §5 as written: either the
+human author accepts a `DESIGN.md` §5 amendment for a loopback `relate serve` backend (which
+contradicts *no server-side component*), or `viewer/` is deleted and OW16 closes as a declared gap.
+No page is written before G0 passes.
+
+**G1 — one dependency, pinned.** `viewer/package.json` carries the browser build and nothing else,
+with `pnpm-workspace.yaml` (`minimumReleaseAge: 1440`, `saveExact: true`), a committed
+`pnpm-lock.yaml`, and `packageManager` + `nodeVersion` pins (`AGENTS.md`, *Package managers*). No
+bundler, no framework, no build step: the directory is served by Node 22 or `python -m http.server`.
+
+**G2 — the queries cannot drift.** The four statements behind the three presets —
+`queries/q1a_evidence.cypher`, `q1b_chain.cypher`, `q2_fanout.cypher`, `q3_uncovered.cypher` — are
+embedded byte for byte. `tests/test_viewer.py` runs under `uv run pytest`, needs no browser, and fails
+when the embedded text differs from the file.
+
+**G3 — the answers are the committed store's answers.** Every preset returns the row counts the
+suite already pins for the committed bundle; a different count is a defect, never a layout choice.
+
+**G4 — layout is deterministic.** Initial positions come from the node's identity hash, with no
+physics randomness and no time-based animation: the same preset run twice yields identical
+coordinates.
+
+**G5 — read-only, offline, no secrets.** No write statement in the viewer; `sha256 store/autopsy.rl`
+is identical before and after a browsing session, and with the network disabled the three presets
+still answer. Both digests and the command that produced them are recorded as observed evidence.
+
+**G6 — nothing else moves.** `store/autopsy.rl` is not rebuilt, `queries/*.cypher` are untouched, no
+Python dependency is added, `uv run pytest` stays green and `uv run python -m autopsy verify` answers
+`equal` on the commit that adds the viewer.
+
+**G7 — abandonment rule, dated.** If G0 or G5 cannot be observed by Mon 7 Dec 12:00 CET, `viewer/` is
+deleted before the freeze and OW16 closes as *closed with gaps* with the reason named, so M7 starts on
+time. A broken viewer under version control is a claim we cannot defend (`DESIGN.md` §5).
+
+**G8 — evidence, in the same commit as the code.** The observation above, the task list and its log
+go to `odd/tasks/m6-viewer.md`; §4 records the closure or the gap. Commit message:
+`feat(m6): add the offline viewer for the three queries`.
 ### M7 — Submission
 **Window:** Wed 9 Dec → Fri 11 Dec 12:00 CET · **Branch:** `docs/m7-submission` · **Depends on:** M6.
 
@@ -542,6 +598,9 @@ When the calendar slips, cut from the top of this list, never from the milestone
 5. **Session 3 richness** — fewer turns, same required retry evidence.
 6. **Extra curated documents** — fewer chunks; queries still return their expected sets.
 
+This is a *dropping* order, not a taking order: it ranks what a half-finished item costs the claim,
+not what a finished one is worth. Stretch items are therefore attempted in its reverse, and OW17's
+own note is the one exception to that reversal — see §3 M6, where it fired on 2026-12-02.
 Never cut: the committed store, the three mandatory queries, the four §4 test blocks, the sanitizer,
 the README reproduction path, the video, the submission. Below that line the outcome is
 **closed with gaps** with the gap named, not a degraded claim of success.
@@ -567,8 +626,8 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW13 | First push to the public remote | **done** | human, then agent on the human's instruction | Long since satisfied for M2–M4 and still true for M5: `fb1572f..a6b1b0a` was pushed on 2026-12-01 and CI run `46704525008` on that commit is **success**. Push stays a human decision every time; this row records that the remote is live, not that the agent may push on its own. |
 | OW14 | Video recording | pending | human | Needs the frozen store. |
 | OW15 | Devpost submission | pending | human | Target Fri 11 Dec 12:00 CET. |
-| OW16 | Stretch: viewer | pending | agent | Only inside M6 with a cleared window. |
-| OW17 | Stretch: live path | pending | agent | Same rule; cut before the viewer only if secrets risk outweighs the value. |
+| OW16 | Stretch: viewer | **selected 2026-12-02** | agent | Only inside M6 with a cleared window, and the window is cleared: the slippage job closed on 2026-12-01 (OW18, OW20, OW21). Its DoD is written before it starts (§3 M6, gates G0–G8) and the tasks live in `odd/tasks/m6-viewer.md`. **G0 decides the shape**: if no browser-runnable Relate build opens the committed bundle offline, `viewer/` is deleted before the freeze and this row closes as *closed with gaps*. |
+| OW17 | Stretch: live path | pending (cut for M6) | agent | Same rule; cut before the viewer only if secrets risk outweighs the value. **That clause fired on 2026-12-02**: no agent holds `AUTOPSY_API_KEY`, the spend is real money, a judge cannot replay a live run, and a run-time network contradicts §IV. The reasoning is in §3 M6. It stays a declared gap for M7 (§5, principle IV). |
 | OW18 | Bump the CI actions off the deprecated Node 20 runtime | **done** | agent | Taken at M6's start with the DoD written first (§3 M6) and closed on `main`: merge `a663fd3`. `aa3baab` changed two `uses:` scalars and nothing else: `actions/checkout@v4` → `@v7.0.1` and `astral-sh/setup-uv@v5` → `@v10.4.0`, both chosen by reading each action's own `action.yml` (`runs.using: node24`) rather than from memory; `setup-uv@v6` still declares `node20` and that repository publishes no moving major tag, which is why the version is exact there. Observed green runs with **0 annotations** (GitHub API, `check-runs/<id>/annotations`): `46707108929` on the branch and `46710558045` on `main`, where `46704525008` and `46704813438` carried the Node 20 warning on the same file. The branch was deleted from `origin` after the merge, the way GitHub's own delete-on-merge does it; the local one is kept, as every merged milestone branch here is. |
 | OW20 | `Document.path` and `Session.trace_path` record the argument that reached the build | **done** | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores each source path as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute one; `Session.trace_path` does the same for `--traces`. The committed bundle carries the relative form because `build`'s defaults produce it, so `python -m autopsy verify` from the repository root reproduces it and M4's DoD 2 holds. **Bounded by the follow-up commit that carries this line:** the boundary is now declared in `DESIGN.md` §2.1, `verify` names the differing field instead of saying "the answers differ", and two tests pin both spellings — including `trace_path`, which no demonstration statement projects and which therefore passed `verify` as equal before. The **semantic** fix stays open: it needs a declared path in the corpus front matter or the trace (`trace_version` 1→2), validated against the file the way `text_sha256` already is, plus a rebuild and recommit of the bundle and the observed values in `DESIGN.md` §3/§4. M6 candidate only if the window clears; otherwise it is declared unverified in M7. Numbered 20 because `cab9141`'s message used that identifier before this row existed, so **OW19 is deliberately unused**. **Closed 2026-12-01** on `fix/m6-ow20-paths`: the corpus front matter declares `path` and the trace declares `session.trace_path` (`trace_version` 1→2), both required and both validated against the file the build actually reached — the tail of the resolved path, compared part by part, because a file cannot know where the tree holding it was placed. `build` and the manifest record the declaration, so `--corpus corpus` and `--corpus /abs/corpus` write the same store while the committed spellings stay as they were; a document or trace parked under another directory now fails to load instead of renaming itself. Rebuilt with `uv run python -m autopsy build` (27 nodes, 34 edges, unchanged). Tests, the two `verify` pins and the observed values are recorded in §8 L14 and `odd/tasks/m6-ow20-paths.md`. |
 | OW21 | The manifest's `store` field echoes the `--out` argument | **done** | agent | Found by the independent verification of OW20 at M6. The **sources** no longer echo the command line, but `build.manifest` still writes `"store": Path(out).as_posix()`, so one build written to an absolute `--out` and to a relative one produce different manifest bytes. Not a `verify` defect — `verify` compares store contents, and the committed manifest is produced by the default command — and arguably correct, since the manifest describes where *its* bundle lives. Same shape as OW20, opposite side. **Closed 2026-12-01** on `fix/m6-ow21-manifest-store`: `store` now names the bundle by file name (`autopsy.rl`), which is stable across invocations because the manifest is written beside the bundle it describes. Rebuilt with `uv run python -m autopsy build`; `verify` answers `equal`. Evidence in §8 L16. |
