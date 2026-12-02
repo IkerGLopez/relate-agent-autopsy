@@ -142,3 +142,19 @@ What is **not** closed: G5 and G7. A browser session with the network disabled, 
 `sha256 store/autopsy.rl` identical before and after it, cannot be observed from here. The page's
 html, css and rendering are verified by the syntax check, the tests and the statement-level evidence,
 and by nothing else until the human author looks.
+
+L11. (2026-12-02, human + agent) **G5 observed, and it found what the tests could not.** The human author
+ran the gate: two identical `sha256 store/autopsy.rl` around a browsing session, every request in the
+Network panel addressed to `127.0.0.1`, a clean console, and the three presets returning exactly the
+rows `queries/README.md` records. The same observation reported three presentation defects: a
+thirteen-column table painting past its figure, two diagrams drawn small inside a box sized for a
+different coordinate space, and a reload that dropped the selected panel, which also made the
+determinism check (G4) impossible to perform. Fixed in the commit that carries this line, with the
+`1 chunks` pluralisation the author also spotted: the table scrolls inside its figure, each renderer
+passes the band its shapes occupy with `preserveAspectRatio="xMidYMid meet"`, the path chain is
+centred, every count goes through one `plural()` helper, and the preset now lives in the URL hash so
+F5 re-renders the panel under review. `uv run pytest` stays at 214 passed with no test edited.
+
+What this closes and what it does not: G5's criteria are observed, so the gate is closed on the human
+author's evidence and not on mine. The *appearance* of the fixed page is, again, unobserved by an
+agent — it needs one last look, and until then the cosmetic claim rests on geometry, not on sight.

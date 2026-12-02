@@ -88,6 +88,12 @@ function showValue(value) {
   return el("span", {}, String(value));
 }
 
+// A count of one reads as a bug when it is printed with a plural noun ("1 chunks"), so every count
+// in a caption goes through here rather than concatenating a fixed suffix.
+function plural(count, singular) {
+  return count === 1 ? singular : singular + "s";
+}
+
 function renderTable(figure, records, columns) {
   if (!records.length) {
     figure.append(el("p", { class: "empty" }, "no rows — the committed store answers nothing for these parameters"));
@@ -101,7 +107,9 @@ function renderTable(figure, records, columns) {
       return cell;
     }))
   ));
-  figure.append(el("table", {}, el("thead", {}, head), body));
+  // Thirteen columns are wider than the figure, so the table scrolls inside a wrapper instead of
+  // painting past the figure's border onto the page background.
+  figure.append(el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, head), body)));
 }
 
 // ---------------------------------------------------------------- layout
@@ -159,8 +167,11 @@ function drawEdge(group, from, to, label) {
   }
 }
 
-function newCanvas(figure, caption, height) {
-  const svg = svgEl("svg", { viewBox: "0 0 640 340", height, role: "img" });
+// The viewBox is the drawing's own coordinate system and each renderer passes the band its shapes
+// actually occupy: a fixed 640x340 box scaled to the container width turned a thin diagram into a
+// speck inside a large empty figure. `meet` keeps the aspect ratio, so the band is never stretched.
+function newCanvas(figure, caption, viewBox) {
+  const svg = svgEl("svg", { viewBox, preserveAspectRatio: "xMidYMid meet", role: "img" });
   figure.append(svg);
   if (caption) figure.append(el("figcaption", {}, caption));
   return svg;
@@ -172,19 +183,23 @@ function renderPath(figure, rows) {
     figure.append(el("p", { class: "empty" }, "no path — the committed store answers no chain for this decision"));
     return;
   }
-  const svg = newCanvas(figure, "", 200);
-  const index = { Session: 0, Chunk: 1, Decision: 2, Task: 3 };
+  // A tight band around the rows the statement returned: 120 units for one chain, plus one 92-unit
+  // lane per extra row, so a second path is not clipped away by a box sized for the first.
+  const band = 120 + Math.max(0, rows.length - 1) * 92;
+  const svg = newCanvas(figure, "", "0 40 640 " + band);
   rows.forEach((row, rowIndex) => {
     const chain = row.chain || [];
     const edges = row.edges || [];
     const y = 90 + rowIndex * 92;
+    // Centred chain: the figure is the whole band, so a left-aligned chain left half of it empty.
+    const startX = 320 - ((chain.length - 1) * 150) / 2;
     let previous = null;
     chain.forEach((label, i) => {
-      const x = 90 + i * 150;
+      const x = startX + i * 150;
       const point = { x, y };
       const node = svgEl("g", { class: "node" });
       node.append(svgEl("rect", { x: x - 52, y: y - 12, width: 104, height: 24, rx: 4 }));
-      node.append(svgEl("text", { x, y: y + 4, "text-anchor": "middle" }, label + (index[label] === undefined ? "" : "")));
+      node.append(svgEl("text", { x, y: y + 4, "text-anchor": "middle" }, label));
       svg.append(node);
       if (previous) drawEdge(svg, previous, point, edges[i - 1] || "");
       previous = point;
@@ -202,18 +217,22 @@ function renderFanout(figure, rows) {
     figure.append(el("p", { class: "empty" }, "no rows — the committed store answers nothing for this document"));
     return;
   }
-  const svg = newCanvas(figure, "", 340);
+  // `place` centres the document at (320, 170) with a 150+68 radius, so 16…326 in y holds every
+  // node and nothing but the nodes.
+  const svg = newCanvas(figure, "", "0 16 640 310");
   let caption = [];
   rows.forEach((row) => {
     const sessions = [...(row.sessions || [])].sort();
     const docId = row.document_id;
-    const centre = drawNode(svg, "doc:" + docId, docId + " (" + row.chunk_count + " chunk)", "Document", 2, 0);
+    const centre = drawNode(svg, "doc:" + docId, docId + " (" + row.chunk_count + " " +
+                 plural(row.chunk_count, "chunk") + ")", "Document", 2, 0);
     sessions.forEach((session) => {
       const spoke = drawNode(svg, "session:" + session, session, "Session", 0, 150);
       drawEdge(svg, centre, spoke, "READ");
     });
-    caption.push(docId + ": " + sessions.length + " sessions, " + row.chunk_count + " chunks, " +
-                 row.influenced_decisions + " influenced decisions");
+    caption.push(docId + ": " + sessions.length + " " + plural(sessions.length, "session") + ", " +
+                 row.chunk_count + " " + plural(row.chunk_count, "chunk") + ", " +
+                 row.influenced_decisions + " " + plural(row.influenced_decisions, "influenced decision"));
   });
   figure.append(el("figcaption", {}, caption.join(" · ") +
     " — every node and edge comes from one result row; the angle of each node comes from its id hash"));
@@ -295,8 +314,17 @@ async function render() {
   }
 }
 
+// The selected preset lives in the URL hash: F5 has to re-render the panel the reader is looking at,
+// otherwise a reload cannot be used to check that the drawing is deterministic (G4). A hand-edited
+// hash is validated against the known presets, so it can only ever pick a preset that exists.
+function presetFromHash() {
+  const name = location.hash.replace(/^#/, "");
+  return Object.hasOwn(PRESETS, name) ? name : "q1";
+}
+
 function selectPreset(name) {
   state.preset = name;
+  history.replaceState(null, "", "#" + name);
   for (const button of document.querySelectorAll("#presets button")) {
     button.classList.toggle("active", button.dataset.preset === name);
   }
@@ -309,7 +337,7 @@ async function main() {
   for (const button of document.querySelectorAll("#presets button")) {
     button.addEventListener("click", () => selectPreset(button.dataset.preset));
   }
-  selectPreset("q1");
+  selectPreset(presetFromHash());
 }
 
 main().catch((error) => {

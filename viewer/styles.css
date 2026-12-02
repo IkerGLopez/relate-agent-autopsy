@@ -70,8 +70,11 @@ nav button.active { border-color: var(--accent); background: #202634; }
   font-size: .9rem;
 }
 
-table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .87rem; }
-th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+/* A 13-column result is wider than the figure, so the figure owns the scroll instead of the table
+   painting past the figure's border: nothing here may overflow onto the page. */
+.table-wrap { overflow-x: auto; max-width: 100%; }
+table { width: 100%; min-width: 46rem; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .87rem; }
+th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
 th { color: var(--dim); font-weight: 600; font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; }
 tbody tr:hover { background: #ffffff06; }
 td.num { font-variant-numeric: tabular-nums; }
