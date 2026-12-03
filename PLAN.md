@@ -1225,3 +1225,57 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   (`'- Viewer: out of scope; this report is the fallback.'`); then `tests/test_report.py` → 18 passed,
   the full suite → **219 passed**, exit 0; `python -m autopsy demo` → the new line, exit 0;
   `python -m autopsy verify` → `equal`, exit 0; `sha256 store/autopsy.rl` unchanged.
+
+  The workflow run that followed the merge into `main` is recorded here, because this time it was
+  readable: `47095758160` on `94f3a8c` is **success** in 16s — the human author's observation on
+  2026-12-03, not a reading of the log from this session, and the same commit whose `pytest` and
+  `verify` numbers were reproduced at M7's start (§8 L20).
+- **L20 (2026-12-03)** — Human's request, verbatim (excerpt; the full text, including the house rules
+  and the definition of done it quotes from §3 M7, is `odd/tasks/m7-submission.md` L1): *"OBJETIVO DE
+  ESTA SESIÓN: M7 — Submission (PLAN.md §3 M7)."* … *"Agente: odd/tasks/m7-submission.md, que todavía
+  NO existe. Escribilo primero, como spec (header, Specs S# con el pedido verbatim, Tasks, Log), con
+  los huecos de video y Devpost marcados como pendientes de evidencia humana. Después el registro de
+  cierre en PLAN §8 y §5 (principio VII, que se cierra en M7), y la verificación final sobre el commit
+  congelado."* Reading protocol reported **read**; no conflict between the request and
+  `CONSTITUTION.md`.
+
+  **The brief's premises were checked, not trusted.** Two held — the store regenerates and `219
+  passed` is today's number — and one did not: *"sin contradicciones conocidas entre
+  README/PLAN/DESIGN"* is false. `README.md`'s unverified list still says `build` records the corpus
+  and trace arguments it was given, which OW20 closed on 2026-12-01 when the declaration moved into
+  the corpus front matter and the trace (`trace_version` 2). Booked as T3 in the feature document,
+  with the executable check that refutes the sentence rather than a quiet deletion.
+
+  **What landed**, one reviewable unit per commit:
+  - `odd/tasks/m7-submission.md` — the milestone's specification: S1–S10 quoting the five DoD items and
+    the constitutional rules M7 answers to, six tasks with their routes, and that document's own log
+    (L1–L5). Two of the five DoD outcomes are the human author's — the video (OW14) and the Devpost
+    filing (OW15) — and the document marks their evidence pending instead of assuming it.
+  - this entry, and the run id that L19 was missing.
+
+  **Observed** on `docs/m7-submission` after a fast-forward `4264274..94f3a8c` (WSL2, Linux 6.6,
+  Python 3.12.3, uv 0.12.14, `relate` v1.3.0, clean tree, no `relate serve` running):
+  `uv run python -m autopsy verify` → `store/autopsy.rl: equal — 4 statements, session provenance, 27
+  nodes and 34 relationships agree with a rebuild from the committed sources.`, exit 0; `uv run pytest
+  -q` → **219 passed**, exit 0, 86.18s; `sha256sum store/autopsy.rl` →
+  `8a5c003239c845142d981373525b69955f8e8de4bfdf743609eeb285a609fe95` before and after both commands, so
+  neither the report nor the suite moved the deliverable.
+
+  **Two measurements recorded because they change what the house rule measures.** OW20's claim was
+  re-proved rather than read: a build with relative arguments and one with absolute arguments, into
+  `/tmp/tmp.XlZAeG63yJ`, both exit 0 with the same `27 nodes … 34 edges`, and their manifests differ
+  in exactly one field — `"store"`, the bundle's own file name, which OW21 declares. And
+  `core.autocrlf` is `true` here with no `.gitattributes`, so the CRLF check counts the working tree
+  while the committed blobs are LF; every edit still ends renormalized to CRLF, which is why the diff
+  shows only the lines that changed, and the two temporary builds left `git status` clean.
+
+  **Not done here, and named so it is not mistaken for done.** T4–T6 — the freeze checklist, the
+  verification on the frozen commit and the closure record — wait on the calendar (freeze Thu 10 Dec
+  18:00 CET) and on evidence only the human author can produce: OW14's video and OW15's Devpost
+  filing. The human's decision of this session, verbatim, is *"Cierre pre-freeze + addendum
+  post-freeze con mi aprobación"*: the closure is written before the freeze with both items declared
+  pending, and exactly one documentation-only commit after the filing may paste that evidence and
+  move principle VII to `implemented` (§5, S9).
+
+  **Not verified.** The video, the filing, and any platform other than WSL2 x86_64. No CI run for
+  this branch: nothing was pushed, and push stays the human's decision every time.
