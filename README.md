@@ -201,9 +201,12 @@ Stated here rather than left to be discovered:
 - **Principle V is half demonstrated.** Session 3 records a failed call, its error and the retry, so the
   store shows one node per attempt. The other half — a logic failure aborting the session — is not
   demonstrated by any committed trace.
-- **Source paths are recorded as spelled.** `build` stores the corpus and trace arguments it was
-  given, so a rebuild with an absolute `--corpus` path answers with an absolute `document_path`.
-  `verify` does not normalize the difference away; the committed bundle carries the relative form.
+- **Source paths are declarations, matched by their tail; location is what the check cannot
+  establish.** `build` records the path a document and a trace *declare*, not the argument it was
+  given, so `--corpus corpus` and `--corpus /abs/corpus` write the same store (OW20,
+  `trace_version` 2). What stays open is smaller and stated: the declaration is compared part by part
+  from its tail, so a copy that preserves the trailing segments is accepted — `content_hash` binds
+  the text, never the place, and a file cannot know where the tree holding it was put.
 - **Concurrency is not supported, it is refused.** The bundle takes an exclusive lock, so two
   processes reading it at once is a lock error, not a feature. Every command here is sequential.
 - **CI is evidence, not a gate.** The workflow file is committed; a green run on the submitted commit

@@ -614,6 +614,24 @@ Deliverables: final store committed, README final, short video, Devpost submissi
 4. Submission filed before Fri 11 Dec 12:00 CET — **15 hours before the hard close**.
 5. Closure recorded as *implemented and verified* or *closed with gaps* (§4), never blurred.
 
+**Progress, as observed (2026-12-03).** The branch was fast-forwarded onto `main` at `94f3a8c`, and
+M7's specification now exists before its work: `odd/tasks/m7-submission.md`, S1–S10, with the human's
+request quoted verbatim as its L1. On this branch, with a clean tree and no `relate serve` running,
+`verify` answers `equal` (4 statements, session provenance, 27 nodes, 34 relationships), the suite
+reports **219 passed**, and the bundle's sha256 is `8a5c0032…a609fe95` before and after both — so DoD 2
+holds on this commit, not merely on `main`. `README.md` loses the bullet OW20 had already closed, which
+was the one known contradiction between the documents.
+
+**What is owed, by whom, and by when.** DoD 1 is a calendar rule and no commit can satisfy it: at Thu
+10 Dec 18:00 CET the tree freezes, and everything after that needs the human's explicit approval
+recorded in §8. DoD 3 (the video, OW14) and DoD 4 (the Devpost filing, OW15) are the human author's
+and only the human author's; this plan records that they happened once they have, and never in
+advance. DoD 2 and DoD 5 are owed by the agent: `verify` on the frozen commit, with the commit id and
+the sha256 before and after recorded, and the closure in the wording §4 allows. The one decision taken
+for DoD 5 this session is where the closure lands: pre-freeze, with the video and the filing declared
+pending, and — only on the human's explicit authorisation — a single documentation-only commit after
+the filing that pastes the evidence and may move principle VII to `implemented`.
+
 ### 3.1 What gets cut first, in order
 
 When the calendar slips, cut from the top of this list, never from the milestones M1–M5 themselves:
@@ -652,8 +670,8 @@ the README reproduction path, the video, the submission. Below that line the out
 | OW11 | Judge-facing `README.md` + `.env.example` | **done** | agent + human | M5, closed 2026-12-01: `30ebdb4` rewrites `README.md` as the reproduction path and removes the claim that the contract file is uncommitted; the docs commit after it closes the milestone. The contract file itself landed on `chore/m0-foundations` and stayed the human's: content written by the human author, placed and staged by the human author, because the harness guard denies agent tools any `.env` path (§8 L6). Its content is not verified by any agent step, and the README says only that it is tracked. |}
 | OW12 | GitHub Actions workflow, first green run | **done** | agent, after the human's push | Run `45909974733` on `a456dfd` is **success**. The first run (`45908776954`) failed in 0s with zero jobs: a plain YAML scalar cannot contain `": "` and a step name did, so the whole file was rejected. Fixed in `9157451`. |
 | OW13 | First push to the public remote | **done** | human, then agent on the human's instruction | Long since satisfied for M2–M4 and still true for M5: `fb1572f..a6b1b0a` was pushed on 2026-12-01 and CI run `46704525008` on that commit is **success**. Push stays a human decision every time; this row records that the remote is live, not that the agent may push on its own. |
-| OW14 | Video recording | pending | human | Needs the frozen store. |
-| OW15 | Devpost submission | pending | human | Target Fri 11 Dec 12:00 CET. |
+| OW14 | Video recording | pending | human | Needs the frozen store, so it cannot be recorded before Thu 10 Dec 18:00 CET. Shows the four statements of `queries/` live against the committed bundle, as `PLAN.md` §3 M7 DoD 3 requires, without editing out a failure. No agent observation stands in for it; if it does not exist when the closure is recorded, the closure says so and names it. |
+| OW15 | Devpost submission | pending | human | Target Fri 11 Dec 12:00 CET — 15 h before the 18:00 PST hard close (`CONSTITUTION.md` §1), as DoD 4 requires. The repository can record that the filing happened; it cannot produce it, and none is claimed here. |
 | OW16 | Stretch: viewer | **closed 2026-12-02, one declared gap** | agent | Only inside M6 with a cleared window, and the window is cleared: the slippage job closed on 2026-12-01 (OW18, OW20, OW21). Its DoD is written before it starts (§3 M6, gates G0–G8) and the tasks live in `odd/tasks/m6-viewer.md`. **G0** returned on 2026-12-02 and refuted §5's WASM premise (the build exists and cannot open a bundle), so the route was amended to a loopback `relate serve --read-only --auth none` and the amendment carries the evidence. **Built 2026-12-02**: four static files, no Node dependency, 13 tests including the query-drift guard, 214 passed, `verify` equal, `store/` untouched. **G5 closed 2026-12-02** on the human author's observation: identical digests, loopback-only requests,
 a clean console and the pinned rows in all three presets. That observation also found three presentation defects and the `1 chunks` caption. They were fixed in
 `815f02e` and `a9ab5f3`, the Q1B path being redesigned from a measured cause rather than a hunch: at
@@ -685,7 +703,7 @@ the rest are `pending`, each row naming the milestone that closes it.
 | **IV. Replay Without Secrets or Network** | implemented at M4 | `demo` and `verify` run from the committed bundle and the committed sources with no network, no credential and no `.env`, and a test makes `socket.socket` and `socket.create_connection` raise while the demo still answers. The optional live producer does not exist in this scope and is declared as a gap, not concealed (D2). |
 | **V. Retry the Plumbing, Fail Fast on Logic** | pending | Partially reachable and partially reached at M1: the retry half is demonstrated — session 3 records a failed call, its error and the retry as four distinct steps, so the store will show one node per attempt. The logic-failure-aborts half is **not** demonstrated and stays unverified: a `step_type` violation aborts the session per `DESIGN.md` §4.4, and no curated session carries that abort. |
 | **VI. No Secrets, No Personal Data** | implemented at M1 | Sanitizer with a failing-then-passing test (`tests/test_sanitize.py`), enforced on read by `load_trace`; `.env.example` is the only secrets artefact; `grep` over `traces/` and `corpus/` returns no match (recorded in §3 M1). Token/step caps remain `not applicable`: the traces are replay fixtures and the live path is out of scope. |
-| **VII. Verified, or Declared Unverified** | pending | Becomes implemented at M7: README and log state what was checked, on which commit and environment, and what stays unverified — including the viewer, the live path and the abort half of principle V. |
+| **VII. Verified, or Declared Unverified** | pending — the ledger exists, two items are owed | M7 writes the ledger, not the verdict. Recorded on `docs/m7-submission` with a clean tree (WSL2, Linux 6.6, Python 3.12.3, uv 0.12.14, `relate` v1.3.0, no `relate serve`): the store regenerates (`verify` → `equal`, 4 statements, session provenance, 27 nodes and 34 relationships), the suite is **219 passed**, the bundle's sha256 `8a5c0032…a609fe95` is identical before and after both, and `README.md`'s unverified section now says what is true — the viewer's Q1B readability is not claimed, the live path does not exist, principle V's abort half is undemonstrated, source paths are declarations and location is not established, concurrency is refused rather than supported, and CI is evidence and never a gate. `README.md`'s one stale bullet (source paths as the pre-OW20 build recorded them) was the single known contradiction between the documents and is retired. What keeps this row at `pending` is exactly DoD 3 and DoD 4: the video (OW14) and the Devpost filing (OW15) are the human author's, and as of this commit neither exists. The row moves to `implemented` only through the documentation-only commit the human authorised after the filing (`PLAN.md` §3 M7, `odd/tasks/m7-submission.md` S9); if that evidence never arrives the row stays `pending` and the milestone closes as *closed with gaps*, naming both by id. |
 
 ---
 
@@ -1252,6 +1270,13 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
     (L1–L5). Two of the five DoD outcomes are the human author's — the video (OW14) and the Devpost
     filing (OW15) — and the document marks their evidence pending instead of assuming it.
   - this entry, and the run id that L19 was missing.
+  - `README.md` — the bullet that still described `build` recording the arguments it was given is
+    retired (T3). It now states what OW20 made true: the path is a declaration, matched from its tail,
+    so a relative and an absolute `--corpus` write the same store; and it keeps the one boundary that
+    survives — a copy that preserves the trailing segments is accepted, because `content_hash` binds
+    the text and never the place. The check behind the edit is the two-build comparison recorded in
+    `odd/tasks/m7-submission.md` L4, not a new test: prose is not executable, and a test that pinned a
+    sentence would pin the wrong thing.
 
   **Observed** on `docs/m7-submission` after a fast-forward `4264274..94f3a8c` (WSL2, Linux 6.6,
   Python 3.12.3, uv 0.12.14, `relate` v1.3.0, clean tree, no `relate serve` running):
@@ -1279,3 +1304,14 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
 
   **Not verified.** The video, the filing, and any platform other than WSL2 x86_64. No CI run for
   this branch: nothing was pushed, and push stays the human's decision every time.
+
+  **The verification this session can honestly record, and its limit.** The numbers above were
+  observed on `docs/m7-submission` at `32aa0d5`, the last commit that changes anything a check reads.
+  The commit that carries this line changes only `PLAN.md`, `README.md` and
+  `odd/tasks/m7-submission.md`, and `verify` compares the store against the committed traces, corpus
+  and policies — documentation it never opens — so a re-run on the record commit is expected `equal`
+  and is not the same thing as observed. That is why DoD 2 is not declared closed here: it closes on
+  the exact submitted commit, at the freeze, with the commit id and the sha256 before and after
+  written into the addendum S9 already authorises. `uv run python -m autopsy verify` plus
+  `sha256sum store/autopsy.rl` plus `uv run pytest -q`, with `relate serve` stopped, is the whole
+  procedure; nothing in it depends on this paragraph being right.
