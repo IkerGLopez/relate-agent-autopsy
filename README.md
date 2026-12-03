@@ -6,9 +6,12 @@ every step is recorded as a node or an edge in an embedded
 to this repository and queryable by a stranger: what the agent had in front of it, what it decided,
 what it did, and which policy — if any — supported the decision.
 
-**Status: M0–M5 closed.** One clone, then five commands reproduce the demo from committed sources on
-a machine that never ran it before. See `PLAN.md` for scope and sequencing, `DESIGN.md` for the graph,
-the queries and the report, `CONSTITUTION.md` for the rules this project holds itself to.
+**Status: M0–M6 closed.** M6 closed with one declared gap, named here rather than discovered later:
+the Q1B panel is still hard to read, so the viewer's readability is not claimed — its geometry is
+verified by computation, not by sight (`PLAN.md` §4 OW16, §8 L17). One clone, then five commands
+reproduce the demo from committed sources on a machine that never ran it before. See `PLAN.md` for
+scope and sequencing, `DESIGN.md` for the graph, the queries and the report, `CONSTITUTION.md` for
+the rules this project holds itself to.
 
 ## Use case
 
@@ -106,7 +109,7 @@ uv sync                         # 1. environment: .venv/ + the locked versions, 
 ~/.local/bin/relate --version   # 2. the prerequisite answers (Relate v1.3.0)
 uv run python -m autopsy demo   # 3. the three report sections, from the committed store
 uv run python -m autopsy verify # 4. whether the committed store is what the committed sources rebuild
-uv run pytest -q                # 5. the suite (187 passed on the run recorded in PLAN.md)
+uv run pytest -q                # 5. the suite (219 passed; see PLAN.md §4 OW22 for the run)
 ```
 
 What you should see, in the same order: `demo` prints a provenance header, the three sections with
@@ -150,7 +153,9 @@ Then open <http://127.0.0.1:8000/>. Three presets: the evidence behind one decis
 an ordered path), the sessions that share one document (Q2), and the decisions no valid policy
 covers (Q3). Each panel prints the statement it ran. Every node and edge the page draws comes from a
 result row of that statement, and node positions come from an identity hash, so two reloads of the
-same store produce the same picture.
+same store produce the same picture. The visual system is `design/system.md`; every token is written
+once, in `viewer/styles.css`, and `tests/test_viewer.py` fails if a colour literal appears outside
+that block.
 
 `--auth none` is not a shortcut. `serve` in its default mode generates a token and persists it at
 `store/autopsy.rl.auth-token`, which puts a file beside the deliverable; the flag is why the
@@ -184,9 +189,12 @@ Stated here rather than left to be discovered:
 - **The viewer is a read-only extra, not part of the scored deliverable.** `viewer/` reads the
   committed bundle through `relate serve --read-only --auth none` on loopback, and it answers the four
   statements with the rows the suite pins — observed 2026-12-02 over HTTP v2: one row each for Q1A and
-  Q1B at `decision_id=d1`, Q2 at `document_id=doc-poison`, and Q3. What is *not* observed yet is a
-  browser session with the network disabled and `sha256 store/autopsy.rl` unchanged across it; until
-  that lands, the page is verified at the statement level only, and `PLAN.md` §3 M6 gate G5 says so.
+  Q1B at `decision_id=d1`, Q2 at `document_id=doc-poison`, and Q3. Gate G5 closed the same day on the
+  human author's observation: identical digests before and after, loopback-only requests, a clean
+  console and the pinned rows in all three presets (`PLAN.md` §3 M6, §8 L17). What stays open is
+  smaller and declared: that panel is still hard for the author to read, so the page's readability is
+  not claimed — its geometry is verified by computation, not by sight — and the v3 identity pass of
+  2026-12-03 was judged for appearance by the author, not by a check.
 - **The live path does not exist in this cycle.** Everything runs from committed traces: no API key,
   no network, no live model. Retrieval quality is therefore unmeasured — no recall number, no NDCG, no
   comparison against a baseline — and no claim is made that the ranking is good.

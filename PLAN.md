@@ -667,6 +667,7 @@ stopped — the run that was owed after the lock finding below. |
 | OW18 | Bump the CI actions off the deprecated Node 20 runtime | **done** | agent | Taken at M6's start with the DoD written first (§3 M6) and closed on `main`: merge `a663fd3`. `aa3baab` changed two `uses:` scalars and nothing else: `actions/checkout@v4` → `@v7.0.1` and `astral-sh/setup-uv@v5` → `@v10.4.0`, both chosen by reading each action's own `action.yml` (`runs.using: node24`) rather than from memory; `setup-uv@v6` still declares `node20` and that repository publishes no moving major tag, which is why the version is exact there. Observed green runs with **0 annotations** (GitHub API, `check-runs/<id>/annotations`): `46707108929` on the branch and `46710558045` on `main`, where `46704525008` and `46704813438` carried the Node 20 warning on the same file. The branch was deleted from `origin` after the merge, the way GitHub's own delete-on-merge does it; the local one is kept, as every merged milestone branch here is. |
 | OW20 | `Document.path` and `Session.trace_path` record the argument that reached the build | **done** | agent | Found by writing the regeneration block (L6 of `odd/tasks/m4-demo.md`). `build` stores each source path as given, so `--corpus corpus` writes `corpus/refunds.md` and an absolute corpus path writes the absolute one; `Session.trace_path` does the same for `--traces`. The committed bundle carries the relative form because `build`'s defaults produce it, so `python -m autopsy verify` from the repository root reproduces it and M4's DoD 2 holds. **Bounded by the follow-up commit that carries this line:** the boundary is now declared in `DESIGN.md` §2.1, `verify` names the differing field instead of saying "the answers differ", and two tests pin both spellings — including `trace_path`, which no demonstration statement projects and which therefore passed `verify` as equal before. The **semantic** fix stays open: it needs a declared path in the corpus front matter or the trace (`trace_version` 1→2), validated against the file the way `text_sha256` already is, plus a rebuild and recommit of the bundle and the observed values in `DESIGN.md` §3/§4. M6 candidate only if the window clears; otherwise it is declared unverified in M7. Numbered 20 because `cab9141`'s message used that identifier before this row existed, so **OW19 is deliberately unused**. **Closed 2026-12-01** on `fix/m6-ow20-paths`: the corpus front matter declares `path` and the trace declares `session.trace_path` (`trace_version` 1→2), both required and both validated against the file the build actually reached — the tail of the resolved path, compared part by part, because a file cannot know where the tree holding it was placed. `build` and the manifest record the declaration, so `--corpus corpus` and `--corpus /abs/corpus` write the same store while the committed spellings stay as they were; a document or trace parked under another directory now fails to load instead of renaming itself. Rebuilt with `uv run python -m autopsy build` (27 nodes, 34 edges, unchanged). Tests, the two `verify` pins and the observed values are recorded in §8 L14 and `odd/tasks/m6-ow20-paths.md`. |
 | OW21 | The manifest's `store` field echoes the `--out` argument | **done** | agent | Found by the independent verification of OW20 at M6. The **sources** no longer echo the command line, but `build.manifest` still writes `"store": Path(out).as_posix()`, so one build written to an absolute `--out` and to a relative one produce different manifest bytes. Not a `verify` defect — `verify` compares store contents, and the committed manifest is produced by the default command — and arguably correct, since the manifest describes where *its* bundle lives. Same shape as OW20, opposite side. **Closed 2026-12-01** on `fix/m6-ow21-manifest-store`: `store` now names the bundle by file name (`autopsy.rl`), which is stable across invocations because the manifest is written beside the bundle it describes. Rebuilt with `uv run python -m autopsy build`; `verify` answers `equal`. Evidence in §8 L16. |
+| OW22 | `demo`'s fixed `Unverified` list still calls the viewer out of scope | **done** | agent | Found while booking M6's closeout (2026-12-03). `python -m autopsy demo` prints `Viewer: out of scope; this report is the fallback.` while `viewer/` exists, answers the four statements and is documented in `README.md`. The list is fixed text in `src/autopsy/report.py`, so this is not a docs-only repair: the sentence changes together with the test that pins it (`tests/test_report.py`). **Closed 2026-12-03** on `docs/m7-submission`: the line now reads `Viewer: read-only over loopback; its Q1B panel's readability is not claimed.`, which is the one viewer gap that is real after M6, and `DESIGN.md`'s sample of the report's output was corrected with it. `test_the_unverified_section_does_not_call_the_viewer_out_of_scope` was observed RED against the old text first and pins the new claim, so the fixed list still cannot change or shrink by accident; `listed == UNVERIFIED` and its length check are unchanged. Full suite 219 passed, `verify` equal, the bundle's sha256 untouched. |
 
 ---
 
@@ -1159,3 +1160,68 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   (OW17). M6's own definition of done is met — every previous milestone re-verified, OW18 and OW20
   closed — so what remains in the window is stretch only, behind the two-full-day rule of §3 M6 and
   the cut order of §3.1, which still contradicts OW17's note and needs the human's decision.
+
+- **L17 (2026-12-02, booked 2026-12-03)** — The viewer's closeout, written here because §8 stopped at
+  L16 and the milestone after it was recorded only in §4 and in `odd/tasks/m6-viewer.md`. Two decisions
+  belong in the log and neither is new: the viewer closed, and the live path was cut.
+
+  **OW16 closed 2026-12-02 with one declared gap.** The gates G0–G8 are in §3 M6; G0 refuted the WASM
+  premise and the route was amended to a loopback `relate serve --read-only --auth none`; G5 closed on
+  the human author's observation — identical digests, loopback-only requests, a clean console and the
+  pinned rows in all three presets. That observation also produced three presentation defects and the
+  `1 chunks` caption, fixed in `815f02e` and `a9ab5f3`. The Q1B path was redrawn from a measured cause
+  (a 46-unit gap holding a 60-unit word, strokes at 2:1 contrast) and the author's second look still
+  finds that panel hard to read, so the item closes with the **cosmetic gap declared**: the page
+  returns the pinned rows and its geometry is verified by computation, not by sight. G7 never
+  triggered.
+
+  **OW17 was cut the same day, which resolves the contradiction L16 left open.** L16 recorded that the
+  cut order of §3.1 and OW17's own note "still contradicts ... and needs the human's decision"; the
+  clause fired: no agent holds `AUTOPSY_API_KEY`, the spend is real money, a judge cannot replay a live
+  run, and a run-time network contradicts §IV. The live path stays a declared gap for M7 (§5, principle
+  IV), not a queued item.
+
+  Evidence not recorded here and not invented: the CI run id for the viewer's merge `5cbbd4c` could not
+  be read from that session, and `uv run pytest` reported **214 passed** on the closing commit.
+
+- **L18 (2026-12-03)** — The v3 identity pass, booked the day it landed. Its full record is
+  `odd/tasks/m6-viewer-v3.md` (L1–L14), which is the specification it was built and verified against;
+  this entry is the index §8 was missing, not a second copy of it.
+
+  What changed, in that record's own order: `viewer/styles.css` rewritten on the v3 tokens,
+  `viewer/index.html` rebuilt on the same identity, the two faces self-hosted under `viewer/fonts/`,
+  and the design system written as both `design/system.md` and its rendered `design/system.html`, with
+  the v3 handoff package archived under `design/agent-autopsy-v3/` as a proposal and never as a source
+  of a value. The token block is now pinned three ways in `tests/test_viewer.py` — one block, no orphan
+  alias, no colour literal outside it, no absolute URL but loopback and the SVG namespace — each
+  observed RED against the v1 stylesheet first. Native review approved on `readability` alone: lineage
+  `review-8a5773482cad8b39`, tier medium, ten paths, 2,267 changed lines. The `reliability` lens was
+  rejected by the provider at START (`lenses-invalid`, zero lineages), so the one-lens review was not a
+  choice. Three advisory findings, none blocking; R2-002 and R2-003 were real and fixed **after** the
+  acknowledgement, and are therefore not covered by that review.
+
+  Observed on 2026-12-03 while opening this branch (WSL2, Python 3.12.3, `relate` v1.3.0, `main` at
+  `5a67e02`, clean tree, no `relate serve` running): `uv run pytest -q` → **218 passed**, exit 0;
+  `uv run python -m autopsy demo` → exit 0; `uv run python -m autopsy verify` → `equal — 4 statements,
+  session provenance, 27 nodes and 34 relationships agree with a rebuild from the committed sources`,
+  exit 0; `sha256 store/autopsy.rl` →
+  `8a5c003239c845142d981373525b69955f8e8de4bfdf743609eeb285a609fe95`, untouched by the demo.
+
+  Two readings that run corrects, both stale rather than wrong when written: `README.md` still quoted
+  **187 passed** from the M5 cold walkthrough and still declared M0–M5 closed, and `PLAN.md` and
+  `README.md` disagreed about G5 — the plan had it closed on 2026-12-02, the README still named it as
+  the observation waiting to land. Both are corrected on `docs/m7-submission`. What the same run found
+  and did **not** fix is booked as OW22: `demo`'s fixed `Unverified` list still says the viewer is out
+  of scope.
+- **L19 (2026-12-03)** — Human's approval, verbatim: *"Dale"*, on the proposal to take OW22 next.
+
+  OW22 closed here: `demo` no longer calls the viewer out of scope. The fixed `Unverified` list now
+  says `Viewer: read-only over loopback; its Q1B panel's readability is not claimed.` — the one viewer
+  gap that survives M6 — and `DESIGN.md` §7's sample of the report's output carries the same line,
+  because that block is documented as the shape `demo` prints.
+
+  Observed (WSL2, Python 3.12.3, `relate` v1.3.0, no `relate serve` running): RED first —
+  `test_the_unverified_section_does_not_call_the_viewer_out_of_scope` failed on the old line
+  (`'- Viewer: out of scope; this report is the fallback.'`); then `tests/test_report.py` → 18 passed,
+  the full suite → **219 passed**, exit 0; `python -m autopsy demo` → the new line, exit 0;
+  `python -m autopsy verify` → `equal`, exit 0; `sha256 store/autopsy.rl` unchanged.

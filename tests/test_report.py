@@ -244,6 +244,25 @@ def test_the_unverified_section_lists_every_declared_gap(
     assert len(listed) == 4
 
 
+def test_the_unverified_section_does_not_call_the_viewer_out_of_scope(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # M6 shipped `viewer/` (PLAN.md §4 OW16), so "the viewer is out of scope" stopped being true the
+    # day that page answered the same four statements. The list is fixed text on purpose, which also
+    # means a stale line in it is a false claim in the document a reader without a loopback endpoint
+    # falls back to. The gap that is real is narrower: the Q1B panel's readability.
+    _require_binary()
+
+    _, out, _ = _demo(capsys)
+
+    unverified = out.split("## Unverified", 1)[1]
+    viewer = [line for line in unverified.splitlines() if line.startswith("- Viewer:")]
+    assert len(viewer) == 1
+    assert "out of scope" not in viewer[0]
+    assert "Q1B" in viewer[0]
+    assert "readability" in viewer[0]
+
+
 def test_demo_leaves_the_bundle_byte_identical(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
