@@ -145,7 +145,7 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     ]
 
 
-def test_the_aborting_session_ends_on_its_failed_call() -> None:
+def test_the_aborting_sessions_failed_call_is_its_last_step_node() -> None:
     traces, documents, policies, embeddings, _ = _committed()
 
     graph = build_graph(traces, documents, policies, embeddings)
@@ -165,8 +165,10 @@ def test_the_aborting_session_ends_on_its_failed_call() -> None:
     assert call.properties["error_kind"] == "invalid_tool"
 
     # S13: `ToolCall.at_step` is what lets the store - not only the trace - show that the failed
-    # call is the last step node of the session. The two steps after it are the abort's own record:
-    # the model call that made the call, and the `error` step, which has no node of its own (§4.3).
+    # call is the last step node of the session. `at_step` is the trace's own index, and s4's steps
+    # are retrieve=0, model_call=1, this call=2, error=3: the model call precedes the failed call,
+    # only the `error` step follows it, and that step has no node of its own (§4.3), so the call is
+    # the last step node at index 2 == step_count - 2, one step trailing it.
     under_t4 = [
         edge.target
         for edge in graph.edges

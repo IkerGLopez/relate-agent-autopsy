@@ -533,31 +533,49 @@ def _check_abort_ends_the_session(
 ) -> None:
     """§V: a logic failure ends the session, so the trace may not continue past it.
 
-    The abort is recorded twice — the failed call and the `error` step that restates it — so the
-    last position the document may reach is that `error` step, or the call itself when the
-    producer recorded no separate error step. Only the first later step is reported: the defect
-    is one continuation, and deleting it is one edit.
+    The abort is recorded on the failed call, on the `error` step that restates it, or on both, and
+    the only step either shape may be followed by is that one restating `error` step: everything
+    between the call and it, and everything after it, is the continuation §V refuses. Only the
+    first is reported, because the defect is one continuation and deleting it is one edit.
     """
     for position, step in enumerate(step_list):
-        if step.get("step_type") != "tool_call" or step.get("call_id") not in logic_calls:
+        step_type = step.get("step_type")
+        record = position
+        if step_type == "tool_call" and step.get("call_id") in logic_calls:
+            restated = _restating_error(step_list, position, step.get("call_id"), step_to_call)
+            if restated == position + 1:
+                # The restating error step is the last position this abort allows.
+                record = restated
+        elif step_type != "error" or step.get("error_kind") not in LOGIC_ERROR_KINDS:
             continue
-        call_id = step.get("call_id")
-        abort = position
-        for later in range(position + 1, len(step_list)):
-            candidate = step_list[later]
-            if candidate.get("step_type") != "error":
-                continue
-            named = candidate.get("of")
-            if named == call_id or step_to_call.get(named) == call_id:
-                abort = later
-                break
-        if abort + 1 < len(step_list):
+        if record + 1 < len(step_list):
             report.add(
-                _index("steps", abort + 1),
-                f"comes after steps[{abort}], the record of a logic failure,"
+                _index("steps", record + 1),
+                f"comes after steps[{record}], the record of a logic failure,"
                 " which ends the session",
             )
         return
+
+
+def _restating_error(
+    step_list: Sequence[Mapping[str, Any]],
+    position: int,
+    call_id: Any,
+    step_to_call: Mapping[str, Any],
+) -> int | None:
+    """The position of the `error` step that restates the failed call, when one follows it.
+
+    `of` may name the call itself or the step that made it, so both spellings resolve here. A call
+    with no such step is its own record, and the abort is then terminal on the call alone.
+    """
+    for later in range(position + 1, len(step_list)):
+        candidate = step_list[later]
+        if candidate.get("step_type") != "error":
+            continue
+        named = candidate.get("of")
+        if named == call_id or step_to_call.get(named) == call_id:
+            return later
+    return None
 
 
 def _step_path(step: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> str:
