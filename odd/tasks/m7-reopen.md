@@ -53,6 +53,43 @@ recommendation and the shape of record unless the human author says otherwise.
 - **S10** — Delivery, verbatim (`AGENTS.md` "Branches and commits"): "No push, no pull request, no
   merge". Commits land on `feat/m7-v-abort` and stop there.
 
+## Amendment (2026-12-03) — the format extension, authorised
+
+Human author's decision, verbatim: *"Extender el formato y corregir el diseño (recomendado)"*, choosing
+this option: "Tres causas nuevas al conjunto cerrado (invalid_tool, malformed_step, impossible_state),
+DESIGN §4.4 corregido para no prometer un orden inexistente, traza s4 y tests. El store muestra la
+verdad. Medio día. El store cambia, así que el video va después."
+
+These five rules replace nothing above and constrain the work that S1–S10 describe:
+
+- **S11** — The store must tell the truth about `s4`: a failed call whose reason is a **logic** failure,
+  distinguishable from the four transient kinds, and the absence of any `Decision` or `Effect` for that
+  session. Relabelling a logic failure as `provider_error`, `timeout`, `rate_limit` or `network` is
+  forbidden by §1 and principle II and is not a route, whatever it would make load.
+- **S12** — The transient/logic distinction stays visible and unchanged in its existing meaning: a
+  transient failure is retryable with backoff and each attempt is a node (`s3`); a logic failure is
+  never retried and ends the session (`s4`). The mechanism that carries the logic reason is the
+  worker's choice **only** among ones that keep that distinction explicit in the trace or the store;
+  the choice and its tradeoff are reported, not assumed.
+- **S13** — `DESIGN.md` §4.4 is corrected wherever it claims more than the store can prove. Measured
+  today: `ToolCall` carries no `at_step` (only `Retrieval` and `Decision` do), so "the session's
+  terminal step" is a trace fact, not a store fact, unless the worker also adds the property. Either
+  the sentence is narrowed to what the store shows, or `at_step` is added and the design says so. No
+  sentence may keep an ordering the store does not carry.
+- **S14** — `trace_version` stays `2` **unless** the change adds or renames a field, in which case the
+  version bumps and `s1`–`s3` are either migrated with it or the change is refused. The worker reports
+  which of the two applies and does not choose it silently; a value-set widening inside an existing
+  field is not a field change, and if the mechanism chosen does add a field, that fact outranks this
+  note.
+- **S15** — `DESIGN.md` is CRLF on disk and the repository checks it that way; every edit ends with the
+  file renormalized and `s.count("\n") == s.count("\r\n")` observed, or the diff is unusable.
+
+Revised routing: T1 and T2 widen to the surface this amendment needs — `traces/`, `tests/`,
+`src/autopsy/` and `DESIGN.md` — and stay one unit with one rationale. T3 (rebuild and re-observe) and
+T4 (current-state claims, now including `src/autopsy/report.py:59` and its pin in
+`tests/test_report.py`) stay the parent's and run after the worker reports.
+
+
 ## Tasks
 
 | ID | Task | Specs | Route | Commit |
