@@ -82,3 +82,27 @@ depends on T3. Nothing here touches `viewer/`, `queries/` or `policies/`.
   `tests/test_verify.py:86-87`, and asserted as a store invariant in `tests/test_invariants.py`. The
   many other occurrences in `PLAN.md` are §8 log entries and "accepted at M2/M3" blocks, which are
   historical by commit and are **not** rewritten by T4.
+
+- **L4 (2026-12-03)** — **The spec's premise was wrong, and the worker measured it instead of obeying
+  it.** L1/L2 assumed `DESIGN.md` §4.4 already let `trace_version` 2 record a logic failure. It does
+  not: the rule is stated, the format cannot carry it. Measured on a scratch copy of `traces/` with a
+  loader matrix and five builds into `/tmp`:
+  - `error_kind: "invalid_tool"` → rejected, `traces.py:41` keeps `ERROR_KINDS` to the four transient
+    kinds (`network`, `provider_error`, `rate_limit`, `timeout`).
+  - `status: "aborted"` → rejected, `traces.py:391` closes status to `ok`/`error`, and `error`
+    *requires* one of those four kinds.
+  - the only loadable shapes say `provider_error` — a **transient** failure — about an unknown tool,
+    which is the tidy fiction §1 and principle II forbid.
+  - the session's terminal error step is discarded by the builder (`graph.py:375-379`), `x_*` keys are
+    preserved in the document and read by nobody, and `Session` carries no abort marker.
+
+  So the honest routes are a closed-set extension with the `DESIGN.md` wording corrected, a
+  trace-only record that leaves the store unchanged, or declining. What is **not** a route is
+  relabelling a logic failure as transient to make the fixture load. Until the human author chooses,
+  T1 and T2 stay unstarted and nothing under `traces/`, `src/`, `tests/` or `store/` has changed.
+
+  Two findings the spec also got wrong, both the worker's: T2's planned assertion ("the abort is the
+  session's terminal step **in the store**") is not assertable, because `ToolCall` carries no
+  `at_step` — only `Retrieval` and `Decision` do — so the store can show a failed call and the absence
+  of a decision, not an ordering; and T4's list omits `src/autopsy/report.py:59`, whose fixed
+  `Unverified` line ("logic-failure-aborts is not") becomes false the moment the abort is demonstrated.
