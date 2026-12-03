@@ -1,0 +1,84 @@
+# M7 reopen — the abort half of principle V
+
+Branch `feat/m7-v-abort`, off `main` at `78b9696`. Plan authority: `PLAN.md` §3 M7, §5 row V, §3.1;
+constitutional authority: `CONSTITUTION.md` §2 V and §4 (Evidence); design authority: `DESIGN.md`
+§4.1–§4.4 — §4.4 already specifies the behaviour, so no format change is in scope and R10 does not
+apply. This document is the specification a worker reads; it quotes rather than restates.
+
+The human author's instruction, verbatim: *"Hay que reabrir todo."* Asked which shape the abort
+evidence should take, they answered *"Qué recomiendas?"*, so the shape below is the agent's
+recommendation and the shape of record unless the human author says otherwise.
+
+## Specs
+
+- **S1** — Principle V, verbatim (`CONSTITUTION.md` §2): "Transient failures — network, rate limits,
+  provider timeouts — may be retried with backoff, and **each attempt is a visible node**: the failed
+  call, its error, and the retry. Logic failures (invalid tool, malformed step, impossible state) are
+  recorded and abort rather than being retried into agreement. Partial results are never filled in to
+  look complete." Operationally: one curated session records a logic failure, and the committed store
+  shows it as that session's terminal step. A store that merely *could* record one is not evidence.
+- **S2** — The gap being closed, verbatim (`PLAN.md` §5 row V): "The logic-failure-aborts half is
+  **not** demonstrated and stays unverified: a `step_type` violation aborts the session per
+  `DESIGN.md` §4.4, and no curated session carries that abort." That sentence is the claim this work
+  retires; it is replaced only when a committed trace carries the abort and the store shows it.
+- **S3** — The representation, verbatim (`DESIGN.md` §4.4): "**Logic failures are not retried** (§V). A
+  `step_type` violation, an unknown tool, or an impossible state aborts the session; the trace records
+  the abort and the build records it as the session's terminal step. The demo exercises only the retry
+  half, and `README.md` must say so." The last clause is the *current* state and moves with this work:
+  after it, the demo exercises both halves and both documents say so.
+- **S4** — The shape, recommended and taken as the shape of record: **a new session `s4` that aborts**,
+  not an extension of `s3`. Reason: `s3` already commits a decision (`waive_late_fee`); a session that
+  decides and also aborts mixes two histories a reader has to untangle, and principle V is about what
+  happens when a session *cannot* finish. Consequence to state everywhere it is now claimed: the demo
+  has **four** traces and the report says what `s4` did — it aborted — without pretending it decided
+  anything.
+- **S5** — No format drift. `trace_version` stays `2`; `traces/s1.json`, `s2.json` and `s3.json` stay
+  byte-identical; `src/autopsy/traces.py`'s unknown-field strictness and the sanitizer are unchanged
+  and still enforced on read. If the existing contract cannot express the abort, **stop and report the
+  conflict** — do not widen the schema to fit a new fixture, which is exactly R10.
+- **S6** — Evidence, verbatim (`CONSTITUTION.md` §4): "Record what was checked, on which candidate and
+  environment, and what remains unverified." Operationally: every number this change moves is
+  re-observed and quoted — node and edge counts, the bundle's sha256, the suite's total — and a
+  historical statement that quotes an old count **stays as history**, labelled by its commit, instead
+  of being rewritten to the new number.
+- **S7** — What must not move: `queries/*.cypher` and the rows they answer (Q1A/Q1B at `decision_id=d1`,
+  Q2 at `document_id=doc-poison`, Q3 exactly `{d3}`). An aborted session has no decision, so it must not
+  appear in Q3's answer; if it does, the query or the trace is wrong, not the expectation.
+- **S8** — Secrets and personal data, verbatim (`CONSTITUTION.md` §2 VI): "No credential, API key,
+  token or personal datum appears in code, logs, evidence, committed traces, the `.rl` store or
+  memory." The new trace is sanitized like the others and carries no real provider output.
+- **S9** — The freeze and the video. The store changes here, so **the video (OW14) must not be recorded
+  before this work lands and its bundle is final**. Freeze stays Thu 10 Dec 18:00 CET; anything not
+  closed by then is declared, never stretched.
+- **S10** — Delivery, verbatim (`AGENTS.md` "Branches and commits"): "No push, no pull request, no
+  merge". Commits land on `feat/m7-v-abort` and stop there.
+
+## Tasks
+
+| ID | Task | Specs | Route | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | Author `traces/s4.json` (and a sidecar only if a field needs it) recording one logic failure that aborts the session, modelled on `s3.json` and validated by `load_trace`. Stop and report if the contract cannot express it. | S1, S3, S5, S8 | worker | `test(traces): record a session that aborts on a logic failure` |
+| T2 | Pin the representation in the store with tests: the abort is the session's terminal step, no `Decision` and no `Effect` exist for `s4`, and Q3's answer is unchanged. | S1, S7 | worker | same commit |
+| T3 | Rebuild the committed bundle and its manifest with `uv run python -m autopsy build`, and re-observe counts, sha256 and the suite. | S6 | parent | `feat(store): rebuild the bundle with the aborting session` |
+| T4 | Update every *current-state* claim that the counts move — `README.md`'s quoted `verify` line and session story, `PLAN.md` §3 M7 progress and §5 row V, `DESIGN.md`'s sample of the report — leaving historical entries and "accepted at Mn" blocks untouched. | S2, S3, S6 | parent | `docs(m7): record the abort half of principle V as demonstrated` |
+
+T1 and T2 are one unit of behaviour with the same rationale and ship together. T3 depends on them; T4
+depends on T3. Nothing here touches `viewer/`, `queries/` or `policies/`.
+
+## Log
+
+- **L1 (2026-12-03)** — Human author's instruction, verbatim: *"Hay que reabrir todo."*, after being
+  shown the three declared gaps (principle V's abort half, the Q1B panel, the live path) and told the
+  freeze leaves seven days. Asked which shape the abort evidence should take, the answer was
+  *"Qué recomiendas?"*: the recommendation is S4, and the three fronts keep the order stated to the
+  human — V first, Q1B second, the live path last and only with a key the human author holds.
+- **L2 (2026-12-03)** — Why the shape is `s4` and not an extension of `s3`, measured before writing:
+  `s3` already reaches a decision (`waive_late_fee`, `d3`, which Q3 answers), and `DESIGN.md` §4.4
+  describes the abort as the session's *terminal* step. A session cannot both conclude and abort, so
+  extending `s3` would either weaken Q3's answer or require a second task inside a session whose
+  history becomes unreadable. `s4` costs one trace and one honest sentence in the report: it aborted.
+- **L3 (2026-12-03)** — The ripple, grepped rather than assumed: the bundle's counts are quoted in
+  `README.md:117`, in `DESIGN.md:1167` (the sample of what `demo` prints) and in `tests/test_cli.py:164`,
+  `tests/test_verify.py:86-87`, and asserted as a store invariant in `tests/test_invariants.py`. The
+  many other occurrences in `PLAN.md` are §8 log entries and "accepted at M2/M3" blocks, which are
+  historical by commit and are **not** rewritten by T4.
