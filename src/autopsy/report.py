@@ -56,7 +56,8 @@ EXPECTED_FORMAT_VERSION = 5
 #: so a gap cannot disappear because someone tidied the output." Editing this list is a deliberate
 #: act; a test pins its length so it cannot shrink silently.
 UNVERIFIED: tuple[str, ...] = (
-    "Principle V: the retry half is demonstrated in the store; logic-failure-aborts is not.",
+    "Principle V: the two recorded failure shapes only — `s3` retries a transient failure, "
+    "`s4` aborts on a logic one; any other failure handling is unverified.",
     "Viewer: read-only over loopback; its Q1B panel's readability is not claimed.",
     "Retrieval quality: not measured on this corpus.",
     "Live path: does not exist in this scope (D2).",
@@ -397,7 +398,7 @@ def declared_retrieval(traces: str | Path) -> tuple[str, int]:
     """The strategy and ``k`` the committed traces declare (§6.4), never a renderer constant.
 
     All traces must agree: a report that picked one session's parameters would describe a store
-    built from three. Reading them here is what makes a change to either side fail a test instead
+    built from four. Reading them here is what makes a change to either side fail a test instead
     of silently leaving a report that claims what the build does not do.
     """
     pairs: set[tuple[str, int]] = set()

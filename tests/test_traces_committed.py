@@ -9,7 +9,8 @@ M3 queries' preconditions, or one of M1's own definitions of done:
 - the third decision is the one no policy can cover, and it reads a document
   that states no rule (Q3);
 - session 3 carries the failed call, its error and its retry as distinct steps
-  (DoD 4, §V);
+  (DoD 4, §V), and session 4 carries the other half of §V: one logic failure,
+  never retried, after which the session decided nothing;
 - every digest the traces assert is the corpus's digest, so a builder that
   recomputes it agrees (S7);
 - nothing in `traces/` carries a credential value or a personal datum (DoD 3).
@@ -50,8 +51,8 @@ def _single(trace: Trace, step_type: str) -> dict[str, Any]:
     return found[0]
 
 
-def test_there_are_exactly_three_sessions(traces: dict[str, Trace]) -> None:
-    assert list(traces) == ["s1", "s2", "s3"]
+def test_there_are_exactly_four_sessions(traces: dict[str, Trace]) -> None:
+    assert list(traces) == ["s1", "s2", "s3", "s4"]
     assert {trace.document["sanitizer"]["sanitized"] for trace in traces.values()} == {True}
 
 
@@ -135,6 +136,44 @@ def test_session_three_carries_the_retry_triad_as_distinct_steps(
     order = [step["step_id"] for step in trace.steps]
     assert order.index(error["step_id"]) < order.index(retry["step_id"])
     assert order.index(retry["step_id"]) < order.index(retried[0]["step_id"])
+
+
+def test_session_four_aborts_on_a_logic_failure_and_decides_nothing(
+    traces: dict[str, Trace]
+) -> None:
+    # §V's other half, and T1's shape: a task, a retrieval, a model call and one call that fails
+    # for a logic reason. No retry, because a logic failure is never retried into agreement; no
+    # decision and no effect, because a session that cannot finish does not act; and the `error`
+    # step that restates the failure is the session's last word.
+    trace = traces["s4"]
+
+    assert trace.document["session"]["task"]["task_id"] == "t4"
+    assert len(_steps(trace, "retrieve")) == 1
+    assert len(_steps(trace, "model_call")) == 1
+
+    [failed] = _steps(trace, "tool_call")
+    assert failed["status"] == "error"
+    assert failed["error_kind"] == "invalid_tool"
+    assert failed["attempt"] == 1
+
+    assert _steps(trace, "retry") == []
+    assert _steps(trace, "decision") == []
+    assert _steps(trace, "effect") == []
+
+    error = _single(trace, "error")
+    assert error["of"] in {failed["step_id"], failed["call_id"]}
+    assert error["error_kind"] == failed["error_kind"]
+    assert trace.steps[-1]["step_id"] == error["step_id"]
+
+
+def test_session_four_reads_a_document_the_contamination_queries_ignore(
+    traces: dict[str, Trace]
+) -> None:
+    # Q2 must keep answering two sessions: an aborting session that read the poisoned document
+    # would add a reader to the fan-out without adding a decision, and Q3 would still be right
+    # while Q2 silently grew.
+    assert "doc-poison" not in str(traces["s4"].document)
+    assert _single(traces["s4"], "model_call")["context_chunk_ids"] == ["shipping-faq#0"]
 
 
 def test_every_asserted_digest_is_the_corpus_digest(

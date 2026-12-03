@@ -37,8 +37,13 @@ STEP_TYPES = frozenset(
     {"retrieve", "tool_call", "tool_result", "model_call", "decision", "effect", "error", "retry"}
 )
 
-#: §4.4: transient failures only. A logic failure aborts, it is never retried.
-ERROR_KINDS = frozenset({"timeout", "rate_limit", "network", "provider_error"})
+#: §4.4 and §V: the closed set has two classes, and the class of a kind is what decides whether a
+#: retry is even representable. A transient failure is retryable with backoff (`s3`); a logic
+#: failure is never retried and ends the session (`s4`). Widening a value set is not a field
+#: change, so `trace_version` stays 2 (§4.4).
+TRANSIENT_ERROR_KINDS = frozenset({"timeout", "rate_limit", "network", "provider_error"})
+LOGIC_ERROR_KINDS = frozenset({"invalid_tool", "malformed_step", "impossible_state"})
+ERROR_KINDS = TRANSIENT_ERROR_KINDS | LOGIC_ERROR_KINDS
 
 ERROR_MESSAGE_LIMIT = 200
 
@@ -246,6 +251,11 @@ def _join(path: str, name: str) -> str:
     return f"{path}.{name}" if path else name
 
 
+def _kind_list(kinds: frozenset[str]) -> str:
+    """Render one class of error kinds the way the rejection message lists it."""
+    return ", ".join(repr(value) for value in sorted(kinds))
+
+
 def _literal(value: Any) -> str:
     """Render a rejected value the way the message reads it: no Python quotes."""
     if isinstance(value, str):
@@ -393,9 +403,15 @@ def _check_step_shape(step: Mapping[str, Any], path: str, report: _Report) -> No
     if "error_kind" in step:
         kind = step["error_kind"]
         if kind not in ERROR_KINDS:
+            # The message names the two classes, because which class a kind belongs to is the
+            # difference between an attempt that may be retried and a session that has ended.
             report.add(
                 _join(path, "error_kind"),
-                "not one of " + ", ".join(repr(value) for value in sorted(ERROR_KINDS)),
+                "not one of "
+                + _kind_list(TRANSIENT_ERROR_KINDS)
+                + " (transient, retried with backoff) or "
+                + _kind_list(LOGIC_ERROR_KINDS)
+                + " (logic, aborts the session)",
             )
     if "error_message" in step and isinstance(step["error_message"], str):
         if len(step["error_message"]) > ERROR_MESSAGE_LIMIT:
@@ -452,6 +468,18 @@ def _check_references(steps: Iterable[Any], report: _Report) -> None:
         for step in step_list
         if step.get("step_type") == "decision" and isinstance(step.get("decision_id"), str)
     }
+    step_to_call = {
+        step.get("step_id"): step.get("call_id")
+        for step in step_list
+        if step.get("step_type") == "tool_call" and isinstance(step.get("call_id"), str)
+    }
+    logic_calls = {
+        step.get("call_id")
+        for step in step_list
+        if step.get("step_type") == "tool_call"
+        and step.get("status") == "error"
+        and step.get("error_kind") in LOGIC_ERROR_KINDS
+    }
 
     for step in step_list:
         path = _step_path(step, step_list)
@@ -469,7 +497,13 @@ def _check_references(steps: Iterable[Any], report: _Report) -> None:
 
             target = step.get("retry_of")
             if isinstance(target, str):
-                if target in call_ids and target not in failed_calls:
+                if target in logic_calls:
+                    # §V: a logic failure is recorded and aborts, never retried into agreement.
+                    report.add(
+                        _join(path, "retry_of"),
+                        f"{target!r} failed for a logic reason, which is never retried",
+                    )
+                elif target in call_ids and target not in failed_calls:
                     report.add(_join(path, "retry_of"), f"{target!r} is not a failed call")
                 elif target not in call_ids:
                     report.add(_join(path, "retry_of"), f"no step or call named {target!r}")
@@ -487,6 +521,61 @@ def _check_references(steps: Iterable[Any], report: _Report) -> None:
             target = step.get("decision_id")
             if isinstance(target, str) and target not in decision_ids:
                 report.add(_join(path, "decision_id"), f"no decision named {target!r}")
+
+    _check_abort_ends_the_session(step_list, step_to_call, logic_calls, report)
+
+
+def _check_abort_ends_the_session(
+    step_list: Sequence[Mapping[str, Any]],
+    step_to_call: Mapping[str, Any],
+    logic_calls: set[Any],
+    report: _Report,
+) -> None:
+    """§V: a logic failure ends the session, so the trace may not continue past it.
+
+    The abort is recorded on the failed call, on the `error` step that restates it, or on both, and
+    the only step either shape may be followed by is that one restating `error` step: everything
+    between the call and it, and everything after it, is the continuation §V refuses. Only the
+    first is reported, because the defect is one continuation and deleting it is one edit.
+    """
+    for position, step in enumerate(step_list):
+        step_type = step.get("step_type")
+        record = position
+        if step_type == "tool_call" and step.get("call_id") in logic_calls:
+            restated = _restating_error(step_list, position, step.get("call_id"), step_to_call)
+            if restated == position + 1:
+                # The restating error step is the last position this abort allows.
+                record = restated
+        elif step_type != "error" or step.get("error_kind") not in LOGIC_ERROR_KINDS:
+            continue
+        if record + 1 < len(step_list):
+            report.add(
+                _index("steps", record + 1),
+                f"comes after steps[{record}], the record of a logic failure,"
+                " which ends the session",
+            )
+        return
+
+
+def _restating_error(
+    step_list: Sequence[Mapping[str, Any]],
+    position: int,
+    call_id: Any,
+    step_to_call: Mapping[str, Any],
+) -> int | None:
+    """The position of the `error` step that restates the failed call, when one follows it.
+
+    `of` may name the call itself or the step that made it, so both spellings resolve here. A call
+    with no such step is its own record, and the abort is then terminal on the call alone.
+    """
+    for later in range(position + 1, len(step_list)):
+        candidate = step_list[later]
+        if candidate.get("step_type") != "error":
+            continue
+        named = candidate.get("of")
+        if named == call_id or step_to_call.get(named) == call_id:
+            return later
+    return None
 
 
 def _step_path(step: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> str:

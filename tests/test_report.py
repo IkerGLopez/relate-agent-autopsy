@@ -263,6 +263,27 @@ def test_the_unverified_section_does_not_call_the_viewer_out_of_scope(
     assert "readability" in viewer[0]
 
 
+def test_the_unverified_section_no_longer_calls_the_abort_half_undemonstrated(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # M7 reopened §V (PLAN.md §5 row V, `odd/tasks/m7-reopen.md` S1/S2): `s4` aborts on a logic
+    # failure and the committed store shows it, so a line that still calls the abort half
+    # undemonstrated is a false claim in the document a reader with no loopback endpoint falls back
+    # to. The line may claim only what the store proves: the failure is recorded and nothing decided.
+    _require_binary()
+
+    _, out, _ = _demo(capsys)
+
+    unverified = out.split("## Unverified", 1)[1]
+    principle_v = [line for line in unverified.splitlines() if line.startswith("- Principle V:")]
+    assert len(principle_v) == 1
+    assert "the two recorded failure shapes only" in principle_v[0]
+    assert "`s4`" in principle_v[0]
+    assert "any other failure handling is unverified" in principle_v[0]
+    assert "both halves are demonstrated" not in principle_v[0]
+    assert "undemonstrated" not in principle_v[0]
+
+
 def test_demo_leaves_the_bundle_byte_identical(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

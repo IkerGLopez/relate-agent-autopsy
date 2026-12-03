@@ -122,12 +122,12 @@ Ten labels, no more. Each has exactly one identity property with a `UNIQUE` cons
 
 | Label | Identity (UNIQUE) | Cardinality in the demo | Properties |
 | --- | --- | --- | --- |
-| `Session` | `session_id` | 3 (one per trace, D4) | `session_id`, `title`, `started_at` (ISO-8601 string), `model`, `trace_path`, `trace_version` (int), `step_count` |
+| `Session` | `session_id` | 4 (one per trace, D4) | `session_id`, `title`, `started_at` (ISO-8601 string), `model`, `trace_path`, `trace_version` (int), `step_count` |
 | `Task` | `task_id` | 1 per session | `task_id`, `prompt` (sanitized), `created_at` |
 | `Document` | `content_hash` | shared across sessions | `doc_id`, `content_hash` (`sha256:<hex>`), `path`, `title`, `size_bytes` |
 | `Chunk` | `chunk_id` | shared across sessions | `chunk_id`, `doc_id` (denormalized, indexable), `ordinal`, `text`, `char_start`, `char_end`, `embedding` (list of 128 floats) |
 | `Retrieval` | `retrieval_id` | 1 per search event | `retrieval_id`, `query`, `k`, `strategy`, `at_step` |
-| `ToolCall` | `call_id` | 1 per attempt | `call_id`, `tool`, `attempt` (int), `status` (`ok`/`error`), `error_kind`, `error_message`, `args_json` (sanitized), `result_summary` |
+| `ToolCall` | `call_id` | 1 per attempt | `call_id`, `tool`, `attempt` (int), `at_step` (index of the step that made the call), `status` (`ok`/`error`), `error_kind`, `error_message`, `args_json` (sanitized), `result_summary` |
 | `Decision` | `decision_id` | 1..n per task | `decision_id`, `action`, `rationale_summary`, `at_step` |
 | `Effect` | `effect_id` | exactly 1 per decision | `effect_id`, `kind`, `amount` (int, may be absent), `currency`, `target_ref`, `irreversible` (bool) |
 | `Policy` | `policy_id` | shared across sessions | `policy_id`, `title`, `effect_kind`, `max_amount` (int), `currency`, `status` (`active`/`retired`) |
@@ -274,8 +274,9 @@ Two errata against this document, observed while pinning the invariants:
 ### 2.1 Nodes
 
 - **Session** — one instrumented run of the agent, one committed trace. It owns a task, the chunks
-  it ever put in front of the model, its retrievals, its tool calls and its decisions. Three
-  sessions exist, one per mandatory query (D4).
+  it ever put in front of the model, its retrievals, its tool calls and its decisions. Four
+  sessions exist: three answer the mandatory queries (D4) and the fourth ends on a logic
+  failure, which is §V's other half.
 - **Task** — the goal statement the session pursues, taken verbatim (sanitized) from the trace. It
   is the only place a natural-language intent is stored, and it is never used to infer an edge.
 - **Document** — a corpus artefact with an immutable content hash. It is the unit of contamination:
@@ -298,7 +299,10 @@ Two errata against this document, observed while pinning the invariants:
   that "what the retriever offered" is separable from "what the model used".
 - **ToolCall** — one *attempt* to call a tool. Attempts are distinct nodes: a retry does not
   overwrite the failure that caused it (§V). `status`, `error_kind` and `error_message` live on the
-  failed attempt.
+  failed attempt, and `error_kind`'s class decides whether a retry may exist at all: transient
+  failures are retried (`s3`), logic failures end the session (`s4`). `at_step` is the index of
+  the step that made the call, so which step node came last is a store fact and not only a trace
+  one (§4.4).
 - **Decision** — the moment the agent chose an action. It carries the action string and a short
   rationale summary quoted from the trace, and it is the anchor of every provenance question.
 - **Effect** — what the action changed in the world, as recorded by the trace: kind, amount,
@@ -667,9 +671,10 @@ Q1A, Q2 and Q3 identically to the committed bundle, which is evidence, not the c
 
 ### 4.1 Layout
 
-One file per session: `traces/s1.json`, `traces/s2.json`, `traces/s3.json`. The corpus itself lives
-in `corpus/` as plain Markdown; the trace references it by `chunk_id` and asserts its
-`text_sha256`, so the text has exactly one home and the trace cannot drift from it.
+One file per session: `traces/s1.json`, `traces/s2.json`, `traces/s3.json`,
+`traces/s4.json`. The corpus itself lives in `corpus/` as plain Markdown; the trace references
+it by `chunk_id` and asserts its `text_sha256`, so the text has exactly one home and the trace
+cannot drift from it.
 
 ```json
 {
@@ -772,7 +777,9 @@ steps without their own label because the sanctioned label set has ten nodes and
 not one of them; the observability §V demands is preserved at node granularity — one node per
 attempt, the error attached to the attempt that failed, the retry as a distinct node and an explicit
 edge. I4-style checks assert that every `ToolCall` with `status='error'` has a non-empty
-`error_kind` and is the source of exactly one `RETRIED_AS`.
+`error_kind`, that one failed for a **transient** reason is the source of exactly one
+`RETRIED_AS`, and that one failed for a **logic** reason is the source of none — the retry half
+is `s3` and the abort half is `s4` (`tests/test_invariants.py`).
 
 A step type outside this table is a validation error, not an ignored step: a trace cannot smuggle
 an unmodelled step into the store.
@@ -782,13 +789,31 @@ an unmodelled step into the store.
 - The retry is **its own step** in the trace and **its own node** in the store. It never mutates the
   failed attempt.
 - `attempt` starts at 1 and increments per retry of the same `(tool, args)` pair.
-- The failed attempt keeps `status:"error"`, `error_kind` (closed set: `timeout`, `rate_limit`,
-  `network`, `provider_error`) and `error_message` (sanitized, truncated to 200 characters, and the
-  untruncated text stays in the sidecar).
+- The failed attempt keeps `status:"error"`, `error_kind` and `error_message` (sanitized,
+  truncated to 200 characters, and the untruncated text stays in the sidecar). `error_kind` is
+  one closed set with two classes, and the class is what decides whether a retry may exist at
+  all: **transient** — `timeout`, `rate_limit`, `network`, `provider_error` — is retryable with
+  backoff, and **logic** — `invalid_tool`, `malformed_step`, `impossible_state` — is never
+  retried. The loader's rejection names both classes, so a curator who mistypes a kind is told
+  which half they meant. Widening this value set is not a field change: `trace_version` stays
+  `2` and `s1`–`s3` are untouched.
 - `backoff_ms` is recorded on the `RETRIED_AS` edge, so the delay is visible in the graph.
 - **Logic failures are not retried** (§V). A `step_type` violation, an unknown tool, or an
-  impossible state aborts the session; the trace records the abort and the build records it as the
-  session's terminal step. The demo exercises only the retry half, and `README.md` must say so.
+  impossible state ends the session: the trace records the failed `tool_call` with a logic
+  `error_kind`, the `error` step that restates it, and nothing after that error step. The loader
+  enforces both halves of that sentence — it refuses a `retry` naming a call that failed for a
+  logic reason, and it refuses a document that continues past its own abort.
+- In the store, a logic failure is a `ToolCall` with `status='error'` and that `error_kind`, and
+  its session has no `Decision` and no `Effect`. Nothing more is claimed, because nothing more is
+  carried: `at_step` is on `Retrieval`, `Decision` and `ToolCall` and on no other label, and what
+  it supports is exactly this — the failed call is the session's last step node (`s4`:
+  `at_step=2` of `step_count=4`, the step after it being the `error` step, which has no node of
+  its own by §4.3). The two facts are not the same position and this paragraph does not claim they
+  are: the trace's terminal step is the `error` step at index 3, the store's last step node is the
+  failed call at index 2. "The session's terminal step" is a trace fact; "the last step node of the
+  session" is the store fact, and for `s4` they are one step apart by construction.
+- The demo exercises both halves: `s3` retries a transient `timeout` and commits a decision,
+  `s4` aborts on a logic failure and commits none. `README.md` says so.
 
 ### 4.5 Sanitization contract (field level)
 
@@ -1011,7 +1036,7 @@ therefore run with the pinned version, and a bump is its own change with the che
 
 ### 6.6 What this retrieval cannot establish
 
-On three sessions and a handful of documents, retrieval quality is not measured: no recall number,
+On four sessions and a handful of documents, retrieval quality is not measured: no recall number,
 no NDCG, no comparison against a baseline. The vector index is exercised — it returns ranked
 neighbours and the report shows the cosine component — but nothing here claims that the ranking is
 *good*. The demo's answers are anchored on graph structure, not on similarity, precisely so a weak
@@ -1031,9 +1056,9 @@ Exact structure, byte-for-byte shape:
 # Agent Autopsy — demo report
 
 - store: `store/autopsy.rl` (bundle)
-- store sha256: `3a454f62…` — nodes 27, relationships 34
+- store sha256: `37a9dbc3…` — nodes 31, relationships 39
 - relate: v1.3.0 · generated by autopsy 0.0.0
-- sessions: `traces/s1.json`, `traces/s2.json`, `traces/s3.json`
+- sessions: `traces/s1.json`, `traces/s2.json`, `traces/s3.json`, `traces/s4.json`
 - retrieval: hybrid:0.7lex+0.3vec · k=5 · svd=128
 
 ## Query 1 — Why did this decision happen?
@@ -1096,15 +1121,16 @@ verdict says which.
 
 ## Unverified
 
-- Principle V: the retry half is demonstrated in the store; logic-failure-aborts is not.
+- Principle V: the two recorded failure shapes only — `s3` retries a transient failure, `s4`
+  aborts on a logic one; any other failure handling is unverified.
 - Viewer: read-only over loopback; its Q1B panel's readability is not claimed.
 - Retrieval quality: not measured on this corpus.
 - Live path: does not exist in this scope (D2).
 ````
 
 The block above is the shape `python -m autopsy demo` prints. Its header and its Query 1 and Query 2
-rows are the committed store's, observed on 2026-12-01 under `relate` v1.3.0; the Query 3 table is
-the one part that is illustrative, because the committed three sessions answer exactly `{d3}` (see
+rows are the committed store's, observed on 2026-12-03 under `relate` v1.3.0; the Query 3 table is
+the one part that is illustrative, because the committed four sessions answer exactly `{d3}` (see
 §7.1).
 
 Rules that make the report checkable rather than decorative:
@@ -1164,7 +1190,7 @@ Every rendering rule above is either enforced by code a test drives, or declared
 
 `python -m autopsy verify` closes what §3.1 left open: it rebuilds the committed sources into a
 temporary directory and compares normalized rows, printing `store/autopsy.rl: equal — 4 statements,
-session provenance, 27 nodes and 34 relationships agree with a rebuild from the committed sources.`
+session provenance, 31 nodes and 39 relationships agree with a rebuild from the committed sources.`
 and exiting 0,
 without touching the committed bundle's bytes. A bundle rebuilt from a single session's trace is
 reported as differing, with the node count named, and exits 1. Normalization removes row order and

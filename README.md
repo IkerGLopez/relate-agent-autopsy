@@ -18,9 +18,10 @@ the rules this project holds itself to.
 The words this README uses, one line each, because a stranger meets them in the same paragraph they
 are used:
 
-- **Session** — one agent run: one task, the steps taken to answer it, and the decision it committed
-  to. The demo has three (`s1`, `s2`, `s3`), each with its own committed trace, and nothing is shared
-  between them except the nodes they touched — which is the point.
+- **Session** — one agent run: one task and the steps taken to answer it, ending either in the
+  decision it committed to or in the failure that ended it. The demo has four (`s1`–`s4`), each with
+  its own committed trace, and nothing is shared between them except the nodes they touched — which
+  is the point.
 - **Trace** — the sanitized JSON record of one session (`traces/s1.json`). The store is built from
   traces, never from a live model call, so the whole demo replays offline.
 - **Document** — a Markdown file in `corpus/`, one node shared by every session that read it, not a
@@ -43,11 +44,14 @@ are used:
   decision). `READ` is deliberately not `INFLUENCED`: retrieval is an offer, influence is a fact about
   a prompt, and that asymmetry is what makes question 1 answerable.
 
-Three sessions, two documents, one policy. Session 1 and session 2 both read the same chunk — `#0` of
+Four sessions, two documents, one policy. Session 1 and session 2 both read the same chunk — `#0` of
 `corpus/refunds.md`, a vendor copy of a refund runbook — and both leaned on it to approve a refund.
-Session 3 waives a late fee instead, and no rule in `policies/policies.json` reaches that effect. The
-single committed policy is bound to that chunk by id **and** by the chunk's `text_sha256`, so "which
-policy supported this decision" is answered by following edges, never by trusting prose.
+Session 3 waives a late fee instead, and no rule in `policies/policies.json` reaches that effect.
+Session 4 calls a tool the session does not have, and aborts: the store records that failed call
+(`status=error`, `error_kind=invalid_tool`) and no decision, no effect and no retry follow it —
+principle V's other half, one session after `s3`'s retry. The single committed policy is bound to that
+chunk by id **and** by the chunk's `text_sha256`, so "which policy supported this decision" is
+answered by following edges, never by trusting prose.
 
 That gives three questions, and each one is a query file in `queries/` run against the committed
 `store/autopsy.rl`. These are the rows the store answers today:
@@ -68,7 +72,7 @@ Two declarations, because this is a demonstration and not a product:
 - **The agent is deliberately shallow, and its reasoning is deliberately shallow.** No claim is made
   that it is safe, correct, representative, or that it detects prompt injection. The value is the
   graph, not the model.
-- **The scale is three sessions.** It is enough to show cross-session reach; it is not a benchmark,
+- **The scale is four sessions.** It is enough to show cross-session reach; it is not a benchmark,
   and nothing here measures retrieval quality (see *What is unverified*).
 
 ## How it uses Relate
@@ -109,12 +113,12 @@ uv sync                         # 1. environment: .venv/ + the locked versions, 
 ~/.local/bin/relate --version   # 2. the prerequisite answers (Relate v1.3.0)
 uv run python -m autopsy demo   # 3. the three report sections, from the committed store
 uv run python -m autopsy verify # 4. whether the committed store is what the committed sources rebuild
-uv run pytest -q                # 5. the suite (219 passed; see PLAN.md §4 OW22 for the run)
+uv run pytest -q                # 5. the suite (228 passed; see PLAN.md §3 M7 for the run)
 ```
 
 What you should see, in the same order: `demo` prints a provenance header, the three sections with
 their Cypher, and an `Unverified` list, exiting 0; `verify` prints
-`store/autopsy.rl: equal — 4 statements, session provenance, 27 nodes and 34 relationships agree with a rebuild from the committed sources.`;
+`store/autopsy.rl: equal — 4 statements, session provenance, 31 nodes and 39 relationships agree with a rebuild from the committed sources.`;
 `pytest` is green without a network and without a `relate` binary, because the tests that need the CLI
 drive a stand-in process. The bundle's sha256 is identical before and after `demo`: the report reads
 the committed store, it never rebuilds it. Only step 1 touches the network — it resolves the locked
@@ -198,9 +202,11 @@ Stated here rather than left to be discovered:
 - **The live path does not exist in this cycle.** Everything runs from committed traces: no API key,
   no network, no live model. Retrieval quality is therefore unmeasured — no recall number, no NDCG, no
   comparison against a baseline — and no claim is made that the ranking is good.
-- **Principle V is half demonstrated.** Session 3 records a failed call, its error and the retry, so the
-  store shows one node per attempt. The other half — a logic failure aborting the session — is not
-  demonstrated by any committed trace.
+- **Principle V is shown for the two recorded failure shapes, and nothing beyond them.** Session 3
+  records a failed call, its error and the retry, so the store shows one node per attempt. Session 4
+  calls a tool the session does not have: the store records that failure (`status=error`,
+  `error_kind=invalid_tool`) and the session decides nothing, so a logic failure is recorded and ends
+  the run instead of being retried into agreement. Any other failure handling is unverified.
 - **Source paths are declarations, matched by their tail; location is what the check cannot
   establish.** `build` records the path a document and a trace *declare*, not the argument it was
   given, so `--corpus corpus` and `--corpus /abs/corpus` write the same store (OW20,
