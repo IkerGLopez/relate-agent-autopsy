@@ -57,7 +57,7 @@ EXPECTED_FORMAT_VERSION = 5
 #: act; a test pins its length so it cannot shrink silently.
 UNVERIFIED: tuple[str, ...] = (
     "Principle V: the retry half is demonstrated in the store; logic-failure-aborts is not.",
-    "Viewer: out of scope; this report is the fallback.",
+    "Viewer: read-only over loopback; its Q1B panel's readability is not claimed.",
     "Retrieval quality: not measured on this corpus.",
     "Live path: does not exist in this scope (D2).",
 )
