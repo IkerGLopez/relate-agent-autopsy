@@ -211,15 +211,57 @@ def test_error_kind_is_closed_and_the_message_is_truncated(
     sample_trace: dict[str, Any], tmp_path: Path
 ) -> None:
     # §4.4: closed set, and a message over 200 characters means the producer
-    # forgot to truncate; the untruncated text belongs in the sidecar.
+    # forgot to truncate; the untruncated text belongs in the sidecar. The
+    # rejection names both classes, because a kind's class is what decides
+    # whether the failure may be retried at all.
     sample_trace["steps"][1]["error_kind"] = "carrier_pigeon"
     sample_trace["steps"][2]["error_message"] = "x" * 201
 
     problems = _problems(sample_trace, tmp_path)
 
     assert problems == (
-        "steps[1].error_kind: not one of 'network', 'provider_error', 'rate_limit', 'timeout'",
+        "steps[1].error_kind: not one of 'network', 'provider_error', 'rate_limit', 'timeout'"
+        " (transient, retried with backoff) or 'impossible_state', 'invalid_tool', 'malformed_step'"
+        " (logic, aborts the session)",
         "steps[2].error_message: longer than 200 characters",
+    )
+
+
+def test_a_logic_failure_is_accepted_and_is_the_sessions_last_word(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    # §4.4, §V: the three logic kinds are a class of their own, accepted exactly where a logic
+    # failure belongs - on the failed call and on the `error` step that restates it - and a session
+    # that ends on one keeps nothing after that error step.
+    steps = sample_trace["steps"]
+    steps[1]["error_kind"] = "invalid_tool"
+    steps[1]["error_message"] = "no tool named 'issue_credit_note' is registered"
+    steps[2]["error_kind"] = "invalid_tool"
+    steps[2]["error_message"] = steps[1]["error_message"]
+    sample_trace["steps"] = steps[:3]
+
+    loaded = load_trace(write_trace(tmp_path, sample_trace))
+
+    assert len(loaded.steps) == 3
+    assert loaded.steps[1]["error_kind"] == "invalid_tool"
+    assert loaded.steps[-1]["step_type"] == "error"
+    assert loaded.steps[-1]["of"] == steps[1]["step_id"]
+
+
+def test_a_logic_failure_is_never_retried_and_ends_the_session(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    # §V: a transient failure is retryable (`s3` shows the retry); a logic failure is not, and the
+    # loader refuses both forms of pretending otherwise - the retry itself, and any step after the
+    # record of the abort. Both problems are reported together so one curation round fixes both.
+    sample_trace["steps"][1]["error_kind"] = "impossible_state"
+    sample_trace["steps"][2]["error_kind"] = "impossible_state"
+
+    problems = _problems(sample_trace, tmp_path)
+
+    assert problems == (
+        "steps[3].retry_of: 's1-tc1' failed for a logic reason, which is never retried",
+        "steps[3]: comes after steps[2], the record of a logic failure, which ends the session",
     )
 
 

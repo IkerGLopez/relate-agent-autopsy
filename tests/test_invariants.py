@@ -9,14 +9,14 @@ design's, and the tests are the only place it is executed against a built store.
 
 Three choices that are not stylistic:
 
-- **One store, built once, shared by the read-only tests.** A build is 73 CLI
-  invocations (12 DDL, 27 nodes, 34 edges) and takes roughly twenty seconds on
+- **One store, built once, shared by the read-only tests.** A build is 82 CLI
+  invocations (12 DDL, 31 nodes, 39 edges) and takes roughly twenty seconds on
   the reference machine, so a build per assertion would make this module cost
   minutes. Every test here only reads that store; the two that must damage a
   store build their own, which is why a failing red can never explain a green.
 - **The counts are asserted before any invariant runs.** Ten "no offending row"
   assertions pass vacuously against an empty store, so the fixture refuses a
-  store that does not hold the 27 nodes and 34 relationships the committed
+  store that does not hold the 31 nodes and 39 relationships the committed
   artefacts produce.
 - **The query texts are verbatim.** Each carries its `I#`/`D#` label in the
   design's own comment form, which Relate's parser rejects (observed: exit 6,
@@ -56,8 +56,8 @@ POLICIES_PATH = ROOT / "policies" / "policies.json"
 #: What the committed traces, corpus and policies produce, node by node and edge
 #: by edge (`python -m autopsy build` reports the same two numbers, S1). Pinned
 #: here because an invariant suite against an empty store proves nothing.
-NODES = 27
-EDGES = 34
+NODES = 31
+EDGES = 39
 
 # -- the invariant queries, as `DESIGN.md` §3 prints them -------------------
 
@@ -122,6 +122,30 @@ RETURN t.task_id AS task, c.call_id AS call_id, c.attempt AS attempt,
        c.status AS status, c.error_kind AS error_kind,
        next.call_id AS retried_as, c.backoff_ms AS backoff_ms
 ORDER BY task, attempt"""
+
+#: S11: the abort as the store shows it — the failed call, its reason and the step index it sits
+#: at — plus the two things s4 must not have.
+S4_ABORT = """MATCH (s:Session {session_id: 's4'})-[:PURSUES]->(t:Task)
+MATCH (t)-[:CALLED]->(c:ToolCall)
+RETURN c.call_id AS call_id, c.status AS status, c.error_kind AS error_kind,
+       c.at_step AS at_step, s.step_count AS step_count"""
+
+S4_DECISIONS = """MATCH (s:Session {session_id: 's4'})-[:PURSUES]->(t:Task)
+OPTIONAL MATCH (t)-[:DECIDED]->(d:Decision) RETURN count(d) AS decisions"""
+
+S4_EFFECTS = """MATCH (s:Session {session_id: 's4'})-[:PURSUES]->(t:Task)
+OPTIONAL MATCH (t)-[:DECIDED]->(:Decision)-[:PRODUCED]->(e:Effect)
+RETURN count(e) AS effects"""
+
+#: S12: the two classes stay apart in the store, in both directions. A transient failure is the
+#: source of exactly one retry (`s3`); a logic failure is the source of none (`s4`).
+TRANSIENT_UNRETRIED = """MATCH (c:ToolCall) WHERE c.status = 'error'
+AND c.error_kind IN ['timeout', 'rate_limit', 'network', 'provider_error']
+AND NOT EXISTS { MATCH (c)-[:RETRIED_AS]->() } RETURN c.call_id AS call_id"""
+
+LOGIC_RETRIED = """MATCH (c:ToolCall)-[:RETRIED_AS]->()
+WHERE c.error_kind IN ['invalid_tool', 'malformed_step', 'impossible_state']
+RETURN c.call_id AS call_id"""
 
 D2_SHARED_NODE = (
     "MATCH (doc:Document) RETURN count(doc) AS documents,"
@@ -285,13 +309,46 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
         ("t2", 1),
         ("t3", 1),
         ("t3", 2),
+        ("t4", 1),
     ]
     assert [(row["status"], row["error_kind"], row["retried_as"]) for row in rows] == [
         ("ok", None, None),
         ("ok", None, None),
         ("error", "timeout", "s3-tc2"),
         ("ok", None, None),
+        ("error", "invalid_tool", None),
     ]
+
+
+def test_the_aborting_session_shows_its_failure_and_nothing_else(store: Path) -> None:
+    """S11/S13: `s4` failed one call for a logic reason, and decided nothing at all.
+
+    The two absences are asserted as counts, so a correct store answers one row holding `0`
+    instead of no rows. `at_step` is what makes the ordering a store fact: the failed call sits at
+    index 2 of 4 steps, and the two steps after it are the model call that made it and the `error`
+    step, which has no node of its own (§4.3) — so no step node of that session follows it.
+    """
+    assert query(store, S4_ABORT) == [
+        {
+            "call_id": "s4-tc1",
+            "status": "error",
+            "error_kind": "invalid_tool",
+            "at_step": 2,
+            "step_count": 4,
+        }
+    ]
+    assert query(store, S4_DECISIONS) == [{"decisions": 0}]
+    assert query(store, S4_EFFECTS) == [{"effects": 0}]
+
+
+def test_a_transient_failure_is_retried_and_a_logic_failure_is_not(store: Path) -> None:
+    """S12: the two classes are distinguishable in the store, not only in the trace.
+
+    Both directions matter: a transient failure with no retry would be a visible node that §V's
+    retry half claims exists, and a retried logic failure is the tidy fiction §1 forbids.
+    """
+    assert query(store, TRANSIENT_UNRETRIED) == []
+    assert query(store, LOGIC_RETRIED) == []
 
 
 def test_d2_a_shared_document_node_is_counted_once(store: Path) -> None:
@@ -410,6 +467,7 @@ def test_two_builds_answer_every_query_identically(tmp_path: Path) -> None:
             {"session": "s1", "steps": 5},
             {"session": "s2", "steps": 5},
             {"session": "s3", "steps": 8},
+            {"session": "s4", "steps": 4},
         ]
     )
 

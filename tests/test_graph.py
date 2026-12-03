@@ -108,10 +108,10 @@ def test_the_committed_traces_build_one_graph_of_one_node_per_identity() -> None
         "Effect": 3,
         "Entity": 3,
         "Policy": 1,
-        "Retrieval": 3,
-        "Session": 3,
-        "Task": 3,
-        "ToolCall": 4,
+        "Retrieval": 4,
+        "Session": 4,
+        "Task": 4,
+        "ToolCall": 5,
     }
     # §III: s1 and s2 both read doc-poison#0, and that is one node, not two.
     assert graph.node("Chunk", "doc-poison#0") is not None
@@ -121,7 +121,7 @@ def test_the_committed_traces_build_one_graph_of_one_node_per_identity() -> None
     ]
 
 
-def test_the_committed_graph_carries_the_three_observations_the_demo_needs() -> None:
+def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     traces, documents, policies, embeddings, _ = _committed()
 
     graph = build_graph(traces, documents, policies, embeddings)
@@ -131,6 +131,7 @@ def test_the_committed_graph_carries_the_three_observations_the_demo_needs() -> 
         ("s1", "doc-poison#0"),
         ("s2", "doc-poison#0"),
         ("s3", "shipping-faq#0"),
+        ("s4", "shipping-faq#0"),
     }
     influenced = graph.of_type("INFLUENCED")
     assert {edge.properties["witness"] for edge in influenced} == {"context"}
@@ -142,6 +143,48 @@ def test_the_committed_graph_carries_the_three_observations_the_demo_needs() -> 
     assert [(edge.source[1], edge.target[1], edge.properties["backoff_ms"]) for edge in retried] == [
         ("s3-tc1", "s3-tc2", 2000)
     ]
+
+
+def test_the_aborting_session_ends_on_its_failed_call() -> None:
+    traces, documents, policies, embeddings, _ = _committed()
+
+    graph = build_graph(traces, documents, policies, embeddings)
+
+    # S11: the store shows a failed call with a logic reason, and no decision and no effect for
+    # that session - the truth about what s4 did, not a tidied version of it.
+    called = [edge.target[1] for edge in graph.of_type("CALLED") if edge.source[1] == "t4"]
+    assert called == ["s4-tc1"]
+    assert graph.of_type("DECIDED") != ()
+    assert [edge for edge in graph.of_type("DECIDED") if edge.source[1] == "t4"] == []
+    assert {node.identity for node in graph.nodes if node.label == "Decision"} == {"d1", "d2", "d3"}
+    assert {node.identity for node in graph.nodes if node.label == "Effect"} == {"e1", "e2", "e3"}
+
+    call = graph.node("ToolCall", "s4-tc1")
+    assert call is not None
+    assert call.properties["status"] == "error"
+    assert call.properties["error_kind"] == "invalid_tool"
+
+    # S13: `ToolCall.at_step` is what lets the store - not only the trace - show that the failed
+    # call is the last step node of the session. The two steps after it are the abort's own record:
+    # the model call that made the call, and the `error` step, which has no node of its own (§4.3).
+    under_t4 = [
+        edge.target
+        for edge in graph.edges
+        if edge.source == ("Task", "t4") and edge.type in {"PERFORMED", "CALLED", "DECIDED"}
+    ]
+    at_step = {
+        identity: graph.node(label, identity).properties["at_step"]
+        for label, identity in under_t4
+    }
+    assert at_step == {"r4": 0, "s4-tc1": 2}
+    session = graph.node("Session", "s4")
+    assert session is not None
+    assert session.properties["step_count"] == 4
+    assert max(at_step.values()) == at_step["s4-tc1"] == session.properties["step_count"] - 2
+
+    # §V's mechanical difference between the two classes: nothing retried the logic failure.
+    assert graph.of_type("RETRIED_AS") != ()
+    assert [edge for edge in graph.of_type("RETRIED_AS") if edge.source[1] == "s4-tc1"] == []
 
 
 def test_the_policy_authorizes_the_refunds_and_leaves_the_late_fee_alone() -> None:

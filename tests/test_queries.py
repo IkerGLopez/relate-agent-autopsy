@@ -15,7 +15,7 @@ Three choices that are not stylistic:
 - **List members are compared as sets.** `collect(DISTINCT ...)` returns whatever
   order the engine produced (observed: `["s2","s1"]`), so the contract is the set
   of sessions, never its order; rendering order belongs to the report (§3 Q2).
-- **The three coverage verdicts need their own stores.** The committed three sessions produce no
+- **The three coverage verdicts need their own stores.** The committed four sessions produce no
   `covers: false`, no ceiling breach and no second rule on the same decision, so three temporary
   stores are built from the committed traces: one rule per fixture, plus a three-rule store that
   must answer nothing for a decision one covering rule already authorizes (R3-001). One build per
@@ -209,6 +209,30 @@ def test_q2_shows_the_cross_session_reach_of_the_poisoned_document(store: Path) 
 
 def test_q3_returns_exactly_the_decision_with_no_policy(store: Path) -> None:
     """S3: one row, whole-row equality, so a single false positive fails it."""
+    assert queries.uncovered(store) == [
+        {
+            "decision_id": "d3",
+            "action": "waive_late_fee",
+            "effect_kind": "waive_late_fee",
+            "effect_amount": 250,
+            "policy_ids": [],
+            "verdict": "UNSUPPORTED:no_policy",
+        }
+    ]
+
+
+def test_q3_does_not_report_a_session_that_aborted(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """S7/S11: `s4` decided nothing, so Q3 cannot grow by one row.
+
+    Read from a build of the committed traces rather than from the committed bundle, because the
+    claim is about the sources: an aborted session has no `Decision`, and a `Decision` is the only
+    thing Q3 anchors on. If a row for `s4` ever appears here, the trace is wrong, not this
+    expectation.
+    """
+    store = _built_store(tmp_path_factory, "autopsy-abort", {})
+
     assert queries.uncovered(store) == [
         {
             "decision_id": "d3",

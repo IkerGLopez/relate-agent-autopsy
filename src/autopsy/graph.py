@@ -356,6 +356,9 @@ class _Builder:
                     tool=str(step["tool"]),
                     attempt=int(step["attempt"]),
                     status=str(step["status"]),
+                    # §4.4: the index of the step that made the call, so the store can say which
+                    # step node came last — the fact a session that ended on a logic failure needs.
+                    at_step=index,
                     **self._optional(step, ("error_kind", "error_message", "result_summary")),
                     **({"args_json": _args_json(step["args"])} if "args" in step else {}),
                 )
