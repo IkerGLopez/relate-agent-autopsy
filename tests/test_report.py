@@ -277,10 +277,10 @@ def test_the_unverified_section_no_longer_calls_the_abort_half_undemonstrated(
     unverified = out.split("## Unverified", 1)[1]
     principle_v = [line for line in unverified.splitlines() if line.startswith("- Principle V:")]
     assert len(principle_v) == 1
-    assert "both halves are demonstrated" in principle_v[0]
+    assert "the two recorded failure shapes only" in principle_v[0]
     assert "`s4`" in principle_v[0]
-    assert "decides nothing" in principle_v[0]
-    assert "is not" not in principle_v[0]
+    assert "any other failure handling is unverified" in principle_v[0]
+    assert "both halves are demonstrated" not in principle_v[0]
     assert "undemonstrated" not in principle_v[0]
 
 

@@ -56,8 +56,8 @@ EXPECTED_FORMAT_VERSION = 5
 #: so a gap cannot disappear because someone tidied the output." Editing this list is a deliberate
 #: act; a test pins its length so it cannot shrink silently.
 UNVERIFIED: tuple[str, ...] = (
-    "Principle V: both halves are demonstrated — `s3` retries a transient failure; "
-    "`s4` records a logic failure and decides nothing.",
+    "Principle V: the two recorded failure shapes only — `s3` retries a transient failure, "
+    "`s4` aborts on a logic one; any other failure handling is unverified.",
     "Viewer: read-only over loopback; its Q1B panel's readability is not claimed.",
     "Retrieval quality: not measured on this corpus.",
     "Live path: does not exist in this scope (D2).",

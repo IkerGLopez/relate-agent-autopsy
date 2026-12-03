@@ -202,11 +202,11 @@ Stated here rather than left to be discovered:
 - **The live path does not exist in this cycle.** Everything runs from committed traces: no API key,
   no network, no live model. Retrieval quality is therefore unmeasured — no recall number, no NDCG, no
   comparison against a baseline — and no claim is made that the ranking is good.
-- **Principle V is demonstrated on both halves, and no more than that.** Session 3 records a failed
-  call, its error and the retry, so the store shows one node per attempt. Session 4 calls a tool the
-  session does not have: the store records that failure (`status=error`,
+- **Principle V is shown for the two recorded failure shapes, and nothing beyond them.** Session 3
+  records a failed call, its error and the retry, so the store shows one node per attempt. Session 4
+  calls a tool the session does not have: the store records that failure (`status=error`,
   `error_kind=invalid_tool`) and the session decides nothing, so a logic failure is recorded and ends
-  the run instead of being retried into agreement. Nothing beyond those two records is claimed.
+  the run instead of being retried into agreement. Any other failure handling is unverified.
 - **Source paths are declarations, matched by their tail; location is what the check cannot
   establish.** `build` records the path a document and a trace *declare*, not the argument it was
   given, so `--corpus corpus` and `--corpus /abs/corpus` write the same store (OW20,

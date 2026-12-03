@@ -808,8 +808,10 @@ an unmodelled step into the store.
   carried: `at_step` is on `Retrieval`, `Decision` and `ToolCall` and on no other label, and what
   it supports is exactly this — the failed call is the session's last step node (`s4`:
   `at_step=2` of `step_count=4`, the step after it being the `error` step, which has no node of
-  its own by §4.3). "The session's terminal step" is a trace fact; "the last step node of the
-  session" is the store fact, and the two agree for `s4`.
+  its own by §4.3). The two facts are not the same position and this paragraph does not claim they
+  are: the trace's terminal step is the `error` step at index 3, the store's last step node is the
+  failed call at index 2. "The session's terminal step" is a trace fact; "the last step node of the
+  session" is the store fact, and for `s4` they are one step apart by construction.
 - The demo exercises both halves: `s3` retries a transient `timeout` and commits a decision,
   `s4` aborts on a logic failure and commits none. `README.md` says so.
 
@@ -1119,8 +1121,8 @@ verdict says which.
 
 ## Unverified
 
-- Principle V: both halves are demonstrated — `s3` retries a transient failure; `s4` records a
-  logic failure and decides nothing.
+- Principle V: the two recorded failure shapes only — `s3` retries a transient failure, `s4`
+  aborts on a logic one; any other failure handling is unverified.
 - Viewer: read-only over loopback; its Q1B panel's readability is not claimed.
 - Retrieval quality: not measured on this corpus.
 - Live path: does not exist in this scope (D2).
