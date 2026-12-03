@@ -198,3 +198,25 @@ wrong thing.
   of L4 confirmed by writing nothing into the repository. The rule is still honoured for the four
   documents: every edit ends with the file renormalized to CRLF so the check reads equal, which is why
   the diff shows only the lines that changed.
+
+- **L6 (2026-12-03)** — The commits this session produced, and what each one owns:
+
+  | Commit | Task | What it owns |
+  | --- | --- | --- |
+  | `32aa0d5` | T1, T2 | this document (S1–S10, L1–L5), `PLAN.md` §8 L20, and the CI run `47095758160` anchored in L19. |
+  | `3971fe8` | T3, T4, T5 | `README.md`'s retired source-path bullet, §3 M7's progress block, §4's restated OW14/OW15 rows, §5's ledger for principle VII, and the verification paragraph in L20. |
+  | the commit after this line | T1 (log), record | L6 itself, and the attribution of the README hunk to `3971fe8`, whose message names the plan blocks but not that file. |
+
+  **Why the split is not the three commits S1–S10 predicted.** T3's README edit and T4's plan blocks were
+  in the working tree at the same time and `PLAN.md` is one file, so separating them would have needed
+  interactive hunk staging in a repository whose text files are CRLF on disk and LF in the index. The
+  unit that shipped is still reviewable — one documentation change with one rationale — but the commit
+  message under-reports it, and that is corrected in `PLAN.md` §8 L20 and here rather than by rewriting
+  a commit, because rewriting history is the human's decision and not a convenience for a tidy log.
+
+  **What this milestone still owes, and it is not agent work on this date.** T6's closure outcome and
+  DoD 2's verification belong to the freeze (Thu 10 Dec 18:00 CET): `verify`, the sha256 before and
+  after, and the suite, on the exact commit that is submitted, with its id recorded. Between now and
+  then the two human items decide what the closure may say — the video (OW14) against the frozen store
+  and the Devpost filing (OW15) before Fri 11 Dec 12:00 CET. The record is written so that either
+  outcome is one edit away and neither is assumed.

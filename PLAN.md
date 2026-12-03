@@ -1276,7 +1276,9 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
     survives — a copy that preserves the trailing segments is accepted, because `content_hash` binds
     the text and never the place. The check behind the edit is the two-build comparison recorded in
     `odd/tasks/m7-submission.md` L4, not a new test: prose is not executable, and a test that pinned a
-    sentence would pin the wrong thing.
+    sentence would pin the wrong thing. The edit and the two plan blocks below landed together in
+    `3971fe8`, whose message names the plan blocks and not the README hunk; the attribution is
+    corrected here rather than by rewriting a commit.
 
   **Observed** on `docs/m7-submission` after a fast-forward `4264274..94f3a8c` (WSL2, Linux 6.6,
   Python 3.12.3, uv 0.12.14, `relate` v1.3.0, clean tree, no `relate serve` running):
