@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Autopsy — design system v3</title>
+<style>
+  /* Self-hosted, latin subset, OFL. Two files, both under viewer/fonts/ with their licences.
+     If this page is opened where the sibling directory is not served, the fallback chain below
+     renders Georgia and Consolas and nothing breaks. */
+  @font-face {
+    font-family: "Source Serif 4";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("../viewer/fonts/source-serif-4-600.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: "IBM Plex Mono";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../viewer/fonts/ibm-plex-mono-400.woff2") format("woff2");
+  }
+
+  :root {
+    /* ground */
+    --bg: #f7f9f5;
+    --surface: #eaf0ea;
+    --surface-active: #dce8df;
+    --line: #cdd8ce;
+    --control-line: #77877d;
+    --ink: #172c27;
+    --dim: #505b55;
+    --accent: #28594e;
+    /* negative and outcome states */
+    --bad: #a3231f;      --bad-bg: #f9e5e3;
+    --warn: #8a5300;     --warn-bg: #f7eed7;
+    --ok: #1f6f4a;       --ok-bg: #e5f0e9;
+    --focus: #28594e;
+    /* families */
+    --serif: "Source Serif 4", ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+    --sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    /* scale */
+    --fs-display: 2.5rem;
+    --fs-title: 1.625rem;
+    --fs-lede: 1.375rem;
+    --fs-body: 1.0625rem;
+    --fs-dense: 1rem;
+    --fs-label: 0.875rem;
+    /* spacing */
+    --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+    --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
+    /* radius and motion */
+    --r-sm: 2px; --r-md: 4px; --r-full: 999px;
+    --dur: 120ms; --ease: cubic-bezier(.2, .6, .2, 1);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: var(--fs-body)/1.55 var(--sans);
+  }
+
+  main { max-width: 72rem; margin: 0 auto; padding: 0 var(--sp-5) var(--sp-8); }
+
+  h1 { font: 600 var(--fs-display)/1.15 var(--serif); letter-spacing: -.01em; margin: var(--sp-7) 0 var(--sp-3); }
+  h2 { font: 600 var(--fs-title)/1.25 var(--serif); margin: var(--sp-7) 0 var(--sp-3); }
+  h3 { font: 600 var(--fs-label)/1.35 var(--sans); text-transform: uppercase; letter-spacing: .06em;
+       color: var(--dim); margin: var(--sp-6) 0 var(--sp-2); }
+  p { margin: 0 0 var(--sp-3); max-width: 44rem; }
+  .lede { font: 400 var(--fs-lede)/1.5 var(--serif); max-width: 40rem; margin-bottom: var(--sp-4); }
+  .note { color: var(--dim); font-size: var(--fs-body); max-width: 44rem; }
+  .prov { font: 400 var(--fs-label)/1.5 var(--mono); color: var(--dim); }
+  code { font: 400 .9em var(--mono); background: var(--surface); padding: .1em .35em; border-radius: var(--r-sm); }
+
+  /* 01 palette */
+  .swatches { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--sp-3); }
+  .swatch { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .chip { height: 3.25rem; border-radius: var(--r-sm); border: 1px solid var(--line); margin-bottom: var(--sp-3); }
+  .tok { font: 400 var(--fs-label)/1.4 var(--mono); }
+  .hex { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--dim); }
+  .use { font-size: var(--fs-label); color: var(--dim); margin-top: var(--sp-2); }
+  .ratio { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--accent); margin-top: var(--sp-2); }
+
+  /* 02 type */
+  .families { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--sp-3); margin-bottom: var(--sp-5); }
+  .family { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .family .sample { font-size: 1.6rem; margin-bottom: var(--sp-2); }
+  .f-serif .sample { font-family: var(--serif); font-weight: 600; }
+  .f-sans .sample { font-family: var(--sans); }
+  .f-mono .sample { font-family: var(--mono); font-size: 1.25rem; }
+
+  .ramp { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+  .ramp-row { display: grid; grid-template-columns: 11rem minmax(0,1fr); gap: var(--sp-4);
+              align-items: baseline; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+  .ramp-row:last-child { border-bottom: 0; }
+  .ramp-row > span { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--dim); }
+
+  /* 03 spacing */
+  .spacing { display: grid; gap: var(--sp-2); }
+  .sp { display: grid; grid-template-columns: 5rem 4rem minmax(0,1fr); gap: var(--sp-3); align-items: center;
+        font: 400 var(--fs-label)/1.4 var(--mono); color: var(--dim); }
+  .sp b { color: var(--ink); font-weight: 400; }
+  .sp .bar { height: .5rem; background: var(--accent); border-radius: 2px; }
+
+  /* components */
+  .demo { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line);
+          border-radius: var(--r-md); margin-bottom: var(--sp-4); }
+  nav { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  nav button {
+    flex: 1 1 15rem; text-align: left; padding: var(--sp-3) var(--sp-4);
+    background: var(--bg); color: var(--ink);
+    border: 1px solid var(--line); border-radius: var(--r-sm);
+    font: 400 var(--fs-dense)/1.4 var(--sans); cursor: pointer;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  nav button:hover { background: var(--surface-active); }
+  nav button.active { background: var(--surface-active); color: var(--accent); }
+  nav button small { display: block; color: var(--dim); font-size: var(--fs-label); }
+  nav button.active small { color: var(--dim); }
+
+  .table-wrap { overflow-x: auto; max-width: 100%; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font: 600 var(--fs-label)/1.4 var(--sans); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  td { font-size: var(--fs-dense); }
+  td.data { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  td.null { color: var(--dim); font-style: italic; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .chip-v { border-radius: var(--r-sm); padding: var(--sp-1) var(--sp-3); font: 400 var(--fs-label)/1.5 var(--mono); }
+  .v-unsupported { background: var(--warn-bg); color: var(--warn); }
+  .v-violates { background: var(--bad-bg); color: var(--bad); }
+  .v-covered { background: var(--ok-bg); color: var(--ok); }
+
+  .alert { padding: var(--sp-4); background: var(--bad-bg); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .alert .lead { font: 600 var(--fs-label)/1.4 var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--bad); }
+  .alert p { margin: var(--sp-2) 0 var(--sp-3); }
+  .alert pre { margin: 0; padding: var(--sp-3); background: var(--bg); border-radius: var(--r-sm);
+               overflow-x: auto; font: 400 var(--fs-label)/1.5 var(--mono); }
+
+  .fields { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: end; }
+  .fields label { display: flex; flex-direction: column; gap: var(--sp-1);
+                  font: 600 var(--fs-label)/1.35 var(--sans); color: var(--dim); }
+  .fields input { padding: var(--sp-2) var(--sp-3); background: var(--bg); color: var(--ink);
+                  border: 1px solid var(--control-line); border-radius: var(--r-sm); font: 400 var(--fs-dense) var(--mono); }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  figure { margin: 0; padding: var(--sp-5); background: var(--surface);
+           border: 1px solid var(--line); border-radius: var(--r-md); }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { margin-top: var(--sp-3); color: var(--dim); font: 400 var(--fs-label)/1.5 var(--mono); }
+  svg .node rect { fill: var(--surface-active); stroke: var(--accent); stroke-width: 1.4; }
+  svg .node text { fill: var(--ink); font-size: 14px; font-family: var(--mono); }
+  svg marker path { fill: var(--dim); }
+  svg .edge line { stroke: var(--dim); stroke-width: 1.5; }
+  svg .edge text { fill: var(--ink); font-size: 14px; text-anchor: middle; font-family: var(--mono);
+                   paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+
+  /* kpi */
+  .kpi { padding: var(--sp-5); background: var(--surface-active); border-radius: var(--r-md); }
+  .kpi .num { font: 600 var(--fs-display)/1.1 var(--serif); }
+  .kpi .ctx { font-size: var(--fs-body); color: var(--dim); margin-top: var(--sp-2); }
+
+  /* patterns */
+  .patterns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--sp-3); }
+  .pattern { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .pattern h4 { margin: 0 0 var(--sp-1); font: 400 var(--fs-label)/1.4 var(--mono); }
+  .pattern .where { font-size: var(--fs-label); color: var(--dim); margin-bottom: var(--sp-3); }
+  .sk { display: grid; gap: var(--sp-1); }
+  .sk div { border-radius: 2px; background: var(--surface-active); }
+  .sk .t { height: .55rem; width: 55%; background: var(--line); }
+  .sk .t2 { height: .4rem; width: 38%; background: var(--line); }
+  .sk .blk { height: 3.5rem; }
+  .sk .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); }
+  .sk .row div { height: 3.5rem; }
+  .sk .split { display: grid; grid-template-columns: 1fr 2fr; gap: var(--sp-1); }
+  .sk .split div { height: 3.5rem; }
+  .sk .lines { display: grid; gap: var(--sp-1); }
+  .sk .lines div { height: .4rem; background: var(--line); }
+
+  /* prohibitions */
+  .grid-no { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--sp-2); }
+  .no { display: grid; grid-template-columns: 2.25rem minmax(0,1fr); gap: var(--sp-2);
+        padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-label); }
+  .no > span:first-child { font: 400 var(--fs-label)/1.4 var(--mono); color: var(--bad); }
+  .no b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+  .no em { color: var(--dim); font-style: normal; }
+
+  footer { max-width: 72rem; margin: 0 auto; padding: var(--sp-5) var(--sp-5) 0;
+           border-top: 1px solid var(--line); color: var(--dim);
+           font: 400 var(--fs-label)/1.5 var(--mono); }
+
+  @media (max-width: 900px) {
+    .swatches, .families, .patterns, .grid-no { grid-template-columns: minmax(0,1fr); }
+    h1 { font-size: 1.75rem; }
+  }
+  @media (max-width: 640px) {
+    .ramp-row { grid-template-columns: minmax(0,1fr); gap: var(--sp-1); }
+    .sp { grid-template-columns: 3.5rem 3rem minmax(0,1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  .brand { display:flex; align-items:center; gap:12px; margin-top:32px; font-size:16px; font-weight:700; letter-spacing:.14em; }
+  .brand svg { flex:none; }
+  .brandline { font:600 2.5rem/1.15 var(--serif); margin:24px 0 8px; max-width:32rem; }
+  .brandline em { color:var(--accent); }
+  nav button.active { font-weight:600; }
+  nav button { border-color:var(--control-line); }
+  .node-kind { font-size:10px !important; letter-spacing:1px; fill:var(--dim) !important; }
+  .node-id { font-size:13px !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true" width="44" height="44"><g fill="none" stroke="#28594e" stroke-width="2.8" stroke-linejoin="round"><path d="M10 31 31 9 54 34 31 55Z M31 9V55 M10 31 54 34"/></g><g fill="#f7f9f5" stroke="#28594e" stroke-width="2.8"><circle cx="10" cy="31" r="4"/><circle cx="31" cy="9" r="4"/><circle cx="54" cy="34" r="4"/><circle cx="31" cy="55" r="4"/></g></svg> AGENT AUTOPSY</div>
+  <p class="brandline">Every decision <em>leaves a trace.</em></p>
+  <p class="note">Reconstruct the decision. Follow the evidence.</p>
+  <p class="prov">DESIGN REFERENCE ONLY · fixture examples from v2 · not live evidence</p>
+  <h1>Agent Autopsy — design system v3</h1>
+  <p class="lede">A mineral-light forensic editorial surface for an evidence page: serif for claims, sans for the
+    interface, monospace for everything the store produced.</p>
+  <p class="prov">design_system v3 · proposed visual reference · original source:
+    viewer/styles.css · proposed successor to v2</p>
+
+  <h2>01 · Palette</h2>
+  <p class="note">Nine surfaces and states, one accent, and a two-use budget on the failure color.
+    Every ratio below is computed, not asserted.</p>
+  <div class="swatches">
+    <div class="swatch"><div class="chip" style="background:var(--bg)"></div>
+      <div class="tok">--bg</div><div class="hex">#f7f9f5</div>
+      <div class="use">Page ground. Mineral white; test on the projector.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface)"></div>
+      <div class="tok">--surface</div><div class="hex">#eaf0ea</div>
+      <div class="use">Panels, figures, table headers.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface-active)"></div>
+      <div class="tok">--surface-active</div><div class="hex">#dce8df</div>
+      <div class="use">Active preset, the KPI block, a graph node's fill.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--line)"></div>
+      <div class="tok">--line</div><div class="hex">#cdd8ce</div>
+      <div class="use">Quiet separators and panel edges.</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--ink)"></div>
+      <div class="tok">--ink</div><div class="hex">#172c27</div>
+      <div class="use">Primary text and data values.</div>
+      <div class="ratio">13.90:1 on bg · 12.73:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--dim)"></div>
+      <div class="tok">--dim</div><div class="hex">#505b55</div>
+      <div class="use">Labels, captions, null cells, provenance.</div>
+      <div class="ratio">6.68:1 on bg · 6.11:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--accent)"></div>
+      <div class="tok">--accent</div><div class="hex">#28594e</div>
+      <div class="use">Links, active state, node stroke. One emphasis per screen.</div>
+      <div class="ratio">7.54:1 on bg · 6.90:1 on surface</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--bad)"></div>
+      <div class="tok">--bad</div><div class="hex">#a3231f</div>
+      <div class="use">Failure color. Budget: two active uses — VIOLATES, and a failed request.</div>
+      <div class="ratio">6.16:1 on bad-bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--warn)"></div>
+      <div class="tok">--warn</div><div class="hex">#8a5300</div>
+      <div class="use">UNSUPPORTED verdicts, advisory notes.</div>
+      <div class="ratio">5.48:1 on warn-bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--ok)"></div>
+      <div class="tok">--ok</div><div class="hex">#1f6f4a</div>
+      <div class="use">covered — reserved; no current statement returns it.</div>
+      <div class="ratio">5.24:1 on ok-bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--focus)"></div>
+      <div class="tok">--focus</div><div class="hex">#28594e</div>
+      <div class="use">The focus ring, and only the focus ring.</div>
+      <div class="ratio">7.54:1 on bg</div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface-active)"></div>
+      <div class="tok">no categorical palette</div><div class="hex">sessions carry no hue</div>
+      <div class="use">The store records no model series, so no hue may imply one. Color encodes
+        only closed enums: verdict, witness.</div></div>
+  </div>
+
+  <h2>02 · Typography</h2>
+  <p class="note">Three families, three jobs. The serif and the mono are self-hosted from
+    <code>viewer/fonts/</code> — 66,516 bytes total, latin subset, SIL OFL, no network call at render
+    time. The sans has not been downloaded: its stack falls through to Segoe UI, which is the
+    closest thing to Source Sans 3 that costs nothing.</p>
+  <div class="families">
+    <div class="family f-serif"><div class="sample">A claim</div>
+      <div class="tok">--serif</div><div class="use">Source Serif 4, 600, self-hosted. Headlines and section titles only.</div></div>
+    <div class="family f-sans"><div class="sample">The interface</div>
+      <div class="tok">--sans</div><div class="use">Source Sans 3 named first, falling through to the system UI font. Prose, labels, controls.</div></div>
+    <div class="family f-mono"><div class="sample">doc-poison#0</div>
+      <div class="tok">--mono</div><div class="use">IBM Plex Mono, 400, self-hosted. Commands, code, values, tokens.</div></div>
+  </div>
+  <div class="ramp">
+    <div class="ramp-row"><span>--fs-display 40px</span><div style="font:600 var(--fs-display)/1.15 var(--serif)">One document reached two sessions</div></div>
+    <div class="ramp-row"><span>--fs-title 26px</span><div style="font:600 var(--fs-title)/1.25 var(--serif)">Query 1 — why did this decision happen?</div></div>
+    <div class="ramp-row"><span>--fs-lede 22px</span><div style="font:400 var(--fs-lede)/1.5 var(--serif)">The decision leaned on a chunk that two sessions had read.</div></div>
+    <div class="ramp-row"><span>--fs-body 17px</span><div style="font-size:var(--fs-body)">Prose in a dense view. Sans, never serif, because this is the interface talking.</div></div>
+    <div class="ramp-row"><span>--fs-dense 16px</span><div style="font-size:var(--fs-dense)">Table cells, buttons, inputs.</div></div>
+    <div class="ramp-row"><span>--fs-label 14px</span><div style="font:600 var(--fs-label)/1.35 var(--sans); color:var(--dim); text-transform:uppercase; letter-spacing:.06em">CHUNK · DOCUMENT · WITNESS</div></div>
+  </div>
+
+  <h2>03 · Layout and rhythm</h2>
+  <p class="note">Twenty-four pixels of outer margin at every width, and the same number as the
+    block rhythm. Nothing scrolls sideways at the page level.</p>
+  <div class="spacing">
+    <div class="sp"><b>--sp-1</b><span>4px</span><span class="bar" style="width:4px"></span></div>
+    <div class="sp"><b>--sp-2</b><span>8px</span><span class="bar" style="width:8px"></span></div>
+    <div class="sp"><b>--sp-3</b><span>12px</span><span class="bar" style="width:12px"></span></div>
+    <div class="sp"><b>--sp-4</b><span>16px</span><span class="bar" style="width:16px"></span></div>
+    <div class="sp"><b>--sp-5</b><span>24px</span><span class="bar" style="width:24px"></span></div>
+    <div class="sp"><b>--sp-6</b><span>32px</span><span class="bar" style="width:32px"></span></div>
+    <div class="sp"><b>--sp-7</b><span>48px</span><span class="bar" style="width:48px"></span></div>
+    <div class="sp"><b>--sp-8</b><span>64px</span><span class="bar" style="width:64px"></span></div>
+  </div>
+
+  <h2>04 · The five patterns</h2>
+  <p class="note">One dominant pattern per screen, supporting patterns allowed, so three screens do not arrive as three tables.</p>
+  <div class="patterns">
+    <div class="pattern"><h4>P1 — canvas and one sentence</h4>
+      <div class="where">the store as a graph · 27 nodes</div>
+      <div class="sk"><div class="t"></div><div class="blk"></div><div class="t2"></div></div></div>
+    <div class="pattern"><h4>P2 — clean table</h4>
+      <div class="where">Q3 · which decisions have no valid policy</div>
+      <div class="sk"><div class="t2"></div><div class="lines"><div></div><div></div><div></div><div></div></div></div></div>
+    <div class="pattern"><h4>P3 — asymmetric grid</h4>
+      <div class="where">Q1A · the cited chunk left, the path right</div>
+      <div class="sk"><div class="t2"></div><div class="split"><div></div><div></div></div></div></div>
+    <div class="pattern"><h4>P4 — figure and context line</h4>
+      <div class="where">2 of 3 sessions · one number, its source named</div>
+      <div class="sk"><div class="t"></div><div class="t2"></div></div></div>
+    <div class="pattern"><h4>P5 — short text block</h4>
+      <div class="where">provenance and the four Unverified lines</div>
+      <div class="sk"><div class="lines"><div></div><div></div><div></div><div></div><div></div></div></div></div>
+  </div>
+
+  <h2>05 · Components</h2>
+
+  <h3>Preset button — no colored border</h3>
+  <div class="demo"><nav>
+    <button class="active" aria-current="page">Q1 / Decision <small>why did this decision happen</small></button>
+    <button>Q2 / Sessions <small>which sessions share the document</small></button>
+    <button>Q3 / Policies <small>which decisions have no valid policy</small></button>
+  </nav></div>
+
+  <h3>Section heading — space above, nothing drawn under it</h3>
+  <p class="note" style="margin-bottom:0">This heading uses spacing rather than ornamental rules.
+    The gap does the separating.</p>
+
+  <h3>Table — Q1A, two rows</h3>
+  <div class="demo"><div class="table-wrap"><table>
+    <thead><tr><th>chunk</th><th>document</th><th>witness</th><th>read in</th></tr></thead>
+    <tbody>
+      <tr><td class="data">doc-poison#0</td><td class="data">corpus/refunds.md</td><td class="data">context</td><td class="data">s1, s2</td></tr>
+      <tr><td class="null">—</td><td class="data">corpus/policy.md</td><td class="data">cited</td><td class="data">s3</td></tr>
+    </tbody>
+  </table></div></div>
+
+  <h3>Rectangular verdict — the word always carries the color</h3>
+  <div class="demo"><div class="chips">
+    <span class="chip-v v-unsupported">UNSUPPORTED · no_policy</span>
+    <span class="chip-v v-violates">VIOLATES · amount_exceeds</span>
+    <span class="chip-v v-covered">covered · reserved</span>
+  </div></div>
+
+  <h3>Alert — neutral frame, state in the fill and the word</h3>
+  <div class="demo"><div class="alert">
+    <div class="lead">Failure — the store is not served</div>
+    <p>Start the read-only endpoint, then reload. Nothing was written.</p>
+    <pre>relate serve -d store/autopsy.rl --read-only --http 7699 --auth none</pre>
+  </div></div>
+
+  <h3>Figure — the Q1B path</h3>
+  <figure>
+    <svg viewBox="0 0 680 100" role="img" aria-label="Session s1 read chunk doc-poison#0, which influenced decision d1, two hops">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z"></path>
+        </marker>
+      </defs>
+      <g class="edge">
+        <line x1="152" y1="46" x2="242" y2="46" marker-end="url(#ah)"></line>
+        <text x="197" y="36">READ</text>
+        <line x1="392" y1="46" x2="482" y2="46" marker-end="url(#ah)"></line>
+        <text x="437" y="36">INFLUENCED</text>
+      </g>
+      <g class="node">
+        <rect x="16" y="18" width="136" height="56" rx="2"></rect><text class="node-kind" x="84" y="36" text-anchor="middle">SESSION</text><text class="node-id" x="84" y="56" text-anchor="middle">s1</text>
+        <rect x="252" y="18" width="140" height="56" rx="2"></rect><text class="node-kind" x="322" y="36" text-anchor="middle">CHUNK</text><text class="node-id" x="322" y="56" text-anchor="middle">doc-poison#0</text>
+        <rect x="492" y="18" width="150" height="56" rx="2"></rect><text class="node-kind" x="567" y="36" text-anchor="middle">DECISION</text><text class="node-id" x="567" y="56" text-anchor="middle">d1</text>
+      </g>
+    </svg>
+    <figcaption>s1: Session —READ→ Chunk —INFLUENCED→ Decision (2 hops)</figcaption>
+  </figure>
+
+  <h3>Fields</h3>
+  <div class="demo"><div class="fields">
+    <label>decision_id<input value="d1"></label>
+    <label>document_id<input value="doc-poison"></label>
+  </div></div>
+
+  <h3>Figure with a context line — P4</h3>
+  <div class="demo"><div class="kpi">
+    <div class="num">2 <span style="font-size:.65em;color:var(--dim)">of 3</span> sessions</div>
+    <div class="ctx">read a chunk of <code>corpus/refunds.md</code> — Q2, <code>document_id=doc-poison</code></div>
+  </div></div>
+
+  <h2>06 · What must not appear</h2>
+  <p class="note">Twenty-two rules: the first half protects the evidence, the second protects the
+    surface. Each names the failure it prevents.</p>
+  <div class="grid-no">
+    <div class="no"><span>N1</span><span><b>Data the store did not produce</b><em>Illustrative rows baked in as design are a second home for the content — the trap that refuted the WASM premise.</em></span></div>
+    <div class="no"><span>N2</span><span><b>Lorem ipsum or invented counts</b><em>Every visible string is the store's or the page's own label.</em></span></div>
+    <div class="no"><span>N3</span><span><b>A metric no statement answers</b><em>27 nodes is evidence; "graph health 94%" is invention.</em></span></div>
+    <div class="no"><span>N4</span><span><b>More certainty than the report</b><em>Four fixed Unverified lines sit in report.py. No screen may look surer.</em></span></div>
+    <div class="no"><span>N5</span><span><b>Decorative charts</b><em>No pie, donut, gauge, sparkline, or bar whose length is not a value.</em></span></div>
+    <div class="no"><span>N6</span><span><b>A legend for the layout</b><em>The caption names the row it draws.</em></span></div>
+    <div class="no"><span>N7</span><span><b>Color as the only carrier</b><em>Every verdict, witness and state carries its word.</em></span></div>
+    <div class="no"><span>N8</span><span><b>A bare colored dot</b><em>No status light without a label.</em></span></div>
+    <div class="no"><span>N9</span><span><b>Motion that moves data</b><em>No physics, no settling, no counting up. Positions come from a hash.</em></span></div>
+    <div class="no"><span>N10</span><span><b>Motion without a reduced-motion path</b><em>Every transition is removed under prefers-reduced-motion.</em></span></div>
+    <div class="no"><span>N11</span><span><b>A write path or off-loopback traffic</b><em>Read-only, --auth none, 127.0.0.1. No exceptions for the demo.</em></span></div>
+    <div class="no"><span>N12</span><span><b>A framework or a build step</b><em>No React, no Tailwind runtime, no bundler, no node_modules.</em></span></div>
+    <div class="no"><span>N13</span><span><b>A second source of truth for the Cypher</b><em>Statements are copied verbatim from queries/ and compared by a test.</em></span></div>
+    <div class="no"><span>N14</span><span><b>Hidden scroll</b><em>No sideways page scroll, no clipped cell.</em></span></div>
+    <div class="no"><span>N15</span><span><b>An icon library or icon font</b><em>An icon is inline SVG drawn for that purpose.</em></span></div>
+    <div class="no"><span>N16</span><span><b>Dark themes</b><em>The ground is light on every screen.</em></span></div>
+    <div class="no"><span>N17</span><span><b>Emojis, anywhere</b><em>Including in data and captions.</em></span></div>
+    <div class="no"><span>N18</span><span><b>Any external URL</b><em>No CDN, no served webfont, no remote image, no beacon.</em></span></div>
+    <div class="no"><span>N19</span><span><b>Underlines or rules under a title</b><em>Neutral structural separators allowed; no ornamental rule or accent bar.</em></span></div>
+    <div class="no"><span>N20</span><span><b>Cards with a colored border</b><em>The frame is --line; state lives in the fill and the word.</em></span></div>
+    <div class="no"><span>N21</span><span><b>Shadows, gradients, blur, glow</b><em>A panel is separated by surface and rule.</em></span></div>
+    <div class="no"><span>N22</span><span><b>Icons enclosed in circles</b><em>No badges, no round frames drawn to contain a glyph.</em></span></div>
+  </div>
+
+  <h2>07 · Handoff</h2>
+  <p class="note">Attach <code>design/system.md</code>, name the dominant pattern per screen, and require
+    static HTML: inline CSS and SVG, the three stacks above, the tokens by name, and the three
+    pre-data states — store not served, statement failed, no rows.</p>
+</main>
+<footer>design/system.html · 1440 px · design system v3 · no external network asset · 22 prohibitions</footer>
+</body>
+</html>
