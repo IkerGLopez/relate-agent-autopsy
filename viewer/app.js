@@ -94,18 +94,37 @@ function plural(count, singular) {
   return count === 1 ? singular : singular + "s";
 }
 
+// A verdict is the one cell whose meaning is an enumeration, so it is the one cell that carries a
+// fill. The word is never replaced: the token the statement returned is the label, colon and all,
+// and the frame only adds emphasis. `covered` stays reserved until a row actually returns it.
+function verdictClass(value) {
+  if (typeof value !== "string") return "";
+  if (value.startsWith("VIOLATES")) return "verdict verdict-bad";
+  if (value.startsWith("UNSUPPORTED")) return "verdict verdict-warn";
+  if (value === "covered") return "verdict verdict-ok";
+  return "";
+}
+
+function tableCell(value, chip) {
+  const node = el("td", {});
+  if (chip) node.append(el("span", { class: chip }, String(value)));
+  else node.append(showValue(value));
+  if (typeof value === "number") node.className = "num";
+  return node;
+}
+
 function renderTable(figure, records, columns) {
   if (!records.length) {
     figure.append(el("p", { class: "empty" }, "no rows — the committed store answers nothing for these parameters"));
     return;
   }
   const head = el("tr", {}, ...columns.map((c) => el("th", {}, c)));
+  // Only the column the statement calls `verdict` is read as a verdict, so a value that happens to
+  // spell one of those words in another column keeps its plain form.
+  const verdictAt = columns.indexOf("verdict");
   const body = el("tbody", {}, ...records.map((record) =>
-    el("tr", {}, ...columns.map((column) => record[column]).map((value) => {
-      const cell = el("td", {}, showValue(value));
-      if (typeof value === "number") cell.className = "num";
-      return cell;
-    }))
+    el("tr", {}, ...columns.map((column, index) =>
+      tableCell(record[column], index === verdictAt ? verdictClass(record[column]) : "")))
   ));
   // Thirteen columns are wider than the figure, so the table scrolls inside a wrapper instead of
   // painting past the figure's border onto the page background.
@@ -142,40 +161,85 @@ function place(id, ring, radius) {
   return { x: 320 + Math.cos(angle) * r, y: 170 + Math.sin(angle) * r * 0.72 };
 }
 
-function drawNode(group, id, label, kind, ring, radius) {
-  const { x, y } = place(id, ring, radius);
-  const width = Math.max(64, label.length * 6.6 + 14);
+// A node's box is measured, not guessed: the string's length times the advance of the face that
+// draws it. Inside this drawing's coordinate system `styles.css` sets the identifier at 14px and the
+// type at 10px with .06em of tracking, so one identifier character is 0.6em of 14px (8.4 units) and
+// one type character is 6.6. Change either size in the stylesheet and these two constants follow, or
+// a label overflows the box it was measured for. Nothing here measures the rendered text: a face
+// that loads late would move the geometry, and the picture has to be identical on every reload.
+const ID_ADVANCE = 8.4;
+const KIND_ADVANCE = 6.6;
+const NODE_PAD = 12;
+// Tall enough for a 10px type line over a 14px identifier, and no taller: `place` fixes every centre,
+// so height is the only lever on clearance. At 52 the committed store's document box and its `s1`
+// spoke overlap by 6.7 units; 40 leaves 5.3 and still holds both lines.
+const NODE_HEIGHT = 40;
+
+function nodeWidth(id, kind) {
+  return Math.max(72, id.length * ID_ADVANCE, kind.length * KIND_ADVANCE) + 2 * NODE_PAD;
+}
+
+// One box, two slots: the entity type small above, the identifier at full size below. That is the
+// hierarchy a result row supports — the type is always known and an identifier only sometimes — so a
+// node whose row carries no identifier draws its own label alone instead of inventing a second line.
+function drawBox(group, x, y, width, kind, id) {
   const node = svgEl("g", { class: "node" });
   node.append(svgEl("rect", {
-    x: (x - width / 2).toFixed(1), y: (y - 11).toFixed(1),
-    width: width.toFixed(1), height: 22, rx: 4,
+    x: (x - width / 2).toFixed(1), y: (y - NODE_HEIGHT / 2).toFixed(1),
+    width: width.toFixed(1), height: NODE_HEIGHT,
   }));
-  node.append(svgEl("text", { x: x.toFixed(1), y: (y + 4).toFixed(1), "text-anchor": "middle" }, label));
+  if (id) {
+    node.append(svgEl("text", {
+      class: "node-kind", x: x.toFixed(1), y: (y - 5).toFixed(1), "text-anchor": "middle",
+    }, kind));
+    node.append(svgEl("text", {
+      class: "node-id", x: x.toFixed(1), y: (y + 13).toFixed(1), "text-anchor": "middle",
+    }, id));
+  } else {
+    node.append(svgEl("text", {
+      class: "node-id", x: x.toFixed(1), y: (y + 5).toFixed(1), "text-anchor": "middle",
+    }, kind));
+  }
   node.dataset.kind = kind;
   group.append(node);
+}
+
+function drawNode(group, key, id, kind, ring, radius) {
+  const { x, y } = place(key, ring, radius);
+  drawBox(group, x, y, nodeWidth(id, kind), kind, id);
   return { x, y };
 }
 
 function drawEdge(group, from, to, label, withArrow) {
+  // The group carries the class the stylesheet selects. Without it the line and its label render in
+  // the browser's defaults, which is how the first version of this page drew a black edge.
+  const edge = svgEl("g", { class: "edge" });
   const attrs = {
     x1: from.x.toFixed(1), y1: from.y.toFixed(1), x2: to.x.toFixed(1), y2: to.y.toFixed(1),
   };
   if (withArrow) attrs["marker-end"] = "url(#path-arrow)";
-  group.append(svgEl("line", attrs));
+  edge.append(svgEl("line", attrs));
   if (label) {
-    group.append(svgEl("text", {
-      x: ((from.x + to.x) / 2).toFixed(1), y: ((from.y + to.y) / 2 - 5).toFixed(1),
+    edge.append(svgEl("text", {
+      x: ((from.x + to.x) / 2).toFixed(1), y: ((from.y + to.y) / 2 - 8).toFixed(1),
     }, label));
   }
+  group.append(edge);
 }
 
 // The viewBox is the drawing's own coordinate system and each renderer passes the band its shapes
 // actually occupy: a fixed 640x340 box scaled to the container width turned a thin diagram into a
 // speck inside a large empty figure. `meet` keeps the aspect ratio, so the band is never stretched.
-function newCanvas(figure, caption, viewBox) {
-  const svg = svgEl("svg", { viewBox, preserveAspectRatio: "xMidYMid meet", role: "img" });
-  figure.append(svg);
-  if (caption) figure.append(el("figcaption", {}, caption));
+// The drawing scales to the figure's width, so on a phone a 640-unit picture renders its 14-unit
+// identifier at about six CSS pixels; below the stylesheet's minimum the figure owns its own
+// horizontal scroll instead, exactly as the thirteen-column table does. Nothing is clipped and the
+// labels stay legible. The `<figure>` and its `<figcaption>` already name the drawing, so the SVG
+// carries no label of its own: one sentence, announced once.
+function newCanvas(figure, viewBox) {
+  const svg = svgEl("svg", {
+    viewBox, preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true", focusable: "false",
+  });
+  figure.append(el("div", { class: "figure-canvas" }, svg));
   return svg;
 }
 
@@ -188,38 +252,45 @@ function renderPath(figure, records) {
     figure.append(el("p", { class: "empty" }, "no path — the committed store answers no chain for this decision"));
     return;
   }
+  const caption = records.map(pathSentence).join(" · ") +
+    " — read left to right; every word here comes from the row";
   const boxWidth = 104;
   const pitch = 210;   // wide enough that a hop's label sits on the line, never against a box
   const lane = 116;    // vertical distance between path rows
-  const band = 130 + Math.max(0, records.length - 1) * lane;
-  const svg = newCanvas(figure, "", "0 40 640 " + band);
+  const band = 54 + Math.max(0, records.length - 1) * lane;
+  // The band is a row's own ink and nothing else: 68 is the top of the hop label above the first row
+  // and 122 the bottom edge of its box, so a one-row path does not float inside a tall empty figure.
+  const svg = newCanvas(figure, "0 68 640 " + band);
   arrowDefs(svg);
+  // Edges are painted before nodes, so a line ends under the box it points at instead of crossing it.
+  const edgeLayer = svgEl("g", {});
+  const nodeLayer = svgEl("g", {});
+  svg.append(edgeLayer, nodeLayer);
   records.forEach((record, rowIndex) => {
     const chain = record.chain || [];
-    const edges = record.edges || [];
+    const hops = record.edges || [];
     const y = 95 + rowIndex * lane;
     const startX = 320 - ((chain.length - 1) * pitch) / 2;
     let previous = null;
     chain.forEach((label, i) => {
       const x = startX + i * pitch;
-      const node = svgEl("g", { class: "node" });
-      node.append(svgEl("rect", { x: x - boxWidth / 2, y: y - 14, width: boxWidth, height: 28, rx: 5 }));
-      node.append(svgEl("text", { x, y: y + 4.5, "text-anchor": "middle" }, label));
-      svg.append(node);
+      // The pattern binds the session first, so the row's own session_id belongs to node 0 and to no
+      // other: every later node arrives as a label with no identifier, and pairing an invented one
+      // with it would draw a node the store never returned.
+      drawBox(nodeLayer, x, y, boxWidth, label, i === 0 ? record.session_id || "" : "");
       if (previous) {
         // The line runs border to border, so the arrowhead lands on the box and the label keeps the
         // whole gap between two boxes to itself. At the old 150-unit pitch that gap was 46 units and
         // the word "INFLUENCED" needed sixty, which is why it read as a smudge against the boxes.
-        drawEdge(svg,
+        drawEdge(edgeLayer,
           { x: previous.x + boxWidth / 2 + 4, y },
           { x: x - boxWidth / 2 - 10, y },
-          edges[i - 1] || "", true);
+          hops[i - 1] || "", true);
       }
       previous = { x, y };
     });
   });
-  figure.append(el("figcaption", {}, records.map(pathSentence).join(" · ") +
-    " — read left to right; every word here comes from the row"));
+  figure.append(el("figcaption", {}, caption));
 }
 
 // The row spells out its own sentence, so the caption never invents one: chain and edges interleave
@@ -241,37 +312,48 @@ function arrowDefs(svg) {
     id: "path-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5",
     markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse",
   });
-  marker.append(svgEl("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#8b93a3" }));
+  // The arrowhead is a shape, not a colour: its ink is the stylesheet's, like every other value here.
+  marker.append(svgEl("path", { d: "M 0 0 L 10 5 L 0 10 z" }));
   defs.append(marker);
   svg.append(defs);
 }
 
 // Q2's row is an aggregate, so the picture shows exactly what the row carries and nothing else:
 // the document, the sessions it lists, the chunk count as a label.
+// Q2's row is an aggregate, so the picture shows exactly what the row carries and nothing else: the
+// document, the sessions it lists, and a caption that spends the counts the row returned.
+function fanoutSentence(row) {
+  const sessions = [...(row.sessions || [])].sort();
+  return row.document_id + ": " + sessions.length + " " + plural(sessions.length, "session") + ", " +
+         row.chunk_count + " " + plural(row.chunk_count, "chunk") + ", " +
+         row.influenced_decisions + " " + plural(row.influenced_decisions, "influenced decision");
+}
+
 function renderFanout(figure, rows) {
   if (!rows.length) {
     figure.append(el("p", { class: "empty" }, "no rows — the committed store answers nothing for this document"));
     return;
   }
-  // `place` centres the document at (320, 170) with a 150+68 radius, so 16…326 in y holds every
-  // node and nothing but the nodes.
-  const svg = newCanvas(figure, "", "0 16 640 310");
-  let caption = [];
+  const caption = rows.map(fanoutSentence).join(" · ") +
+    " — every node and edge comes from one result row; the angle of each node comes from its id hash";
+  // `place` centres the document at (320, 170) with a 150+68 radius, so the widest band every spoke
+  // can occupy is 42…298 in y once the box is 40 units tall; 40…304 leaves that band a margin.
+  const svg = newCanvas(figure, "0 40 640 264");
+  // Edges are painted before nodes, so a spoke's line ends under the box instead of crossing it.
+  const edgeLayer = svgEl("g", {});
+  const nodeLayer = svgEl("g", {});
+  svg.append(edgeLayer, nodeLayer);
   rows.forEach((row) => {
-    const sessions = [...(row.sessions || [])].sort();
     const docId = row.document_id;
-    const centre = drawNode(svg, "doc:" + docId, docId + " (" + row.chunk_count + " " +
-                 plural(row.chunk_count, "chunk") + ")", "Document", 2, 0);
-    sessions.forEach((session) => {
-      const spoke = drawNode(svg, "session:" + session, session, "Session", 0, 150);
-      drawEdge(svg, centre, spoke, "READ");
+    const centre = drawNode(nodeLayer, "doc:" + docId, docId, "Document", 2, 0);
+    [...(row.sessions || [])].sort().forEach((session) => {
+      const spoke = drawNode(nodeLayer, "session:" + session, session, "Session", 0, 150);
+      // No arrowhead: the row asserts that a session read this document, and drawing a direction here
+      // would claim an order the aggregate cannot support.
+      drawEdge(edgeLayer, centre, spoke, "READ");
     });
-    caption.push(docId + ": " + sessions.length + " " + plural(sessions.length, "session") + ", " +
-                 row.chunk_count + " " + plural(row.chunk_count, "chunk") + ", " +
-                 row.influenced_decisions + " " + plural(row.influenced_decisions, "influenced decision"));
   });
-  figure.append(el("figcaption", {}, caption.join(" · ") +
-    " — every node and edge comes from one result row; the angle of each node comes from its id hash"));
+  figure.append(el("figcaption", {}, caption));
 }
 
 // ---------------------------------------------------------------- wiring
@@ -294,6 +376,9 @@ function showBanner(message, bad) {
   if (!message) { banner.hidden = true; return; }
   banner.hidden = false;
   banner.className = bad ? "bad" : "";
+  // The state is a word first and a fill second, so the banner is legible in one colour and to a
+  // reader who cannot see the fill at all.
+  banner.append(el("p", { class: "lead" }, bad ? "Failure" : "Notice"));
   for (const paragraph of String(message).split("\n\n")) {
     if (paragraph.startsWith("relate ")) banner.append(el("pre", {}, paragraph));
     else banner.append(el("p", {}, paragraph));
@@ -329,11 +414,15 @@ async function render() {
   let rowsSeen = 0;
   try {
     for (const step of preset.steps) {
-      const title = el("h2", {}, step.title);
-      const source = el("p", { class: "sub" }, "queries/" + step.query + ".cypher");
-      output.append(title, source);
+      // The statement is named before it runs, and the count of what it returned is appended after:
+      // a number on this page exists only once a response has carried it.
+      const head = el("header", { class: "step-head" },
+        el("h2", {}, step.title),
+        el("p", { class: "step-src" }, "queries/" + step.query + ".cypher"));
+      output.append(head);
       const { fields, values } = await runStatement(state.queries[step.query], params);
       rowsSeen += values.length;
+      head.append(el("p", { class: "step-rows" }, values.length + " " + plural(values.length, "row")));
       // Named access: the column order a RETURN happens to emit is not a contract, the names are.
       const records = values.map((row) => Object.fromEntries(fields.map((name, i) => [name, row[i]])));
       const figure = el("figure", {});
@@ -362,7 +451,12 @@ function selectPreset(name) {
   state.preset = name;
   history.replaceState(null, "", "#" + name);
   for (const button of document.querySelectorAll("#presets button")) {
-    button.classList.toggle("active", button.dataset.preset === name);
+    const selected = button.dataset.preset === name;
+    button.classList.toggle("active", selected);
+    // The class paints the selection and `aria-current` states it, so the active investigation is
+    // never a hue a reader has to interpret.
+    if (selected) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
   }
   renderParams();
   void render();
