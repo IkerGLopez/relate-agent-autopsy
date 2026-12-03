@@ -859,6 +859,13 @@ slippage, with its own definition of done written before it starts. *Taken 2026-
 cleared (OW18, OW20 and OW21 closed on 2026-12-01) and the DoD was written before the first page
 (plan §3 M6, gates G0–G8).*
 
+**The visual contract is not in this section.** Colours, type, spacing, components, the five patterns
+and the twenty-two prohibitions live in `design/system.md` (canonical, v3 Digital Forensic Editorial,
+synced to what ships), with `design/system.html` as the static visual reference and `viewer/styles.css`
+as the one place their values are written down. `tests/test_viewer.py` holds the structural rules that
+keep the two from drifting: one token block with no retired alias, no colour written outside it, and
+no absolute URL other than the loopback endpoint.
+
 - One static directory `viewer/`, no bundler, no framework, and **no Node dependency at all**: no
   `package.json`, no `node_modules`, no lockfile. Node 22 or `python -m http.server` only serves
   files.
