@@ -143,3 +143,28 @@ depends on T3. Nothing here touches `viewer/`, `queries/` or `policies/`.
   `at_step` — only `Retrieval` and `Decision` do — so the store can show a failed call and the absence
   of a decision, not an ordering; and T4's list omits `src/autopsy/report.py:59`, whose fixed
   `Unverified` line ("logic-failure-aborts is not") becomes false the moment the abort is demonstrated.
+
+- **L5 (2026-12-03)** - The native review of this unit ran with four lenses on 765 changed lines
+  (`review-041109a96ab0b70e`, tier high, budget 200) and returned two CRITICAL findings and five
+  advisories. Both criticals were the same hole seen from two lenses: the abort validator searched
+  forward to the error step that restates a logic failure and then only reported steps *after* it, so
+  a decision or an effect could sit between the failed call and its restatement and still load. A third
+  advisory named the neighbouring gap - an abort recorded on the `error` step alone skipped the check
+  entirely - and it was fixed in the same correction rather than deferred, because it is the same rule.
+  Corrected in `67d74fc`: the record of a logic failure is terminal, whichever step carries it, and the
+  restating error step must be the immediately next step. Two tests observed RED first.
+
+  **A trap this unit found, and it changes the freeze checklist.** `autopsy build` does not reproduce
+  the committed bundle byte for byte: Relate names its internal parquet blobs per clone, so a rebuild
+  answers the same rows and a different sha256 (observed: `37a9dbc3...` then `7a7d7fcd...` after one
+  rebuild, 183 bytes of difference, same 31 nodes and 39 relationships). Consequences, both binding for
+  M7: the frozen commit must never be rebuilt after the freeze, and the sha256 evidence in the closure
+  record is measured around `verify` and `demo`, which read the bundle and never write it. `verify`
+  compares normalized rows precisely because the bytes are not reproducible - that is now a stated
+  boundary, not an accident.
+
+  **Open advisories, none blocking, none reopening this review:** R2-001 (the report's `UNVERIFIED`
+  line now states a positive result inside a section whose contract is to list gaps), R2-002 (the
+  README's unverified list carries the same sentence), R2-003 (DESIGN's `at_step` wording blurs "the
+  trace's terminal step" with "the store's last step node"). They are readability work for the next
+  pass, not corrections of this candidate. R1-001 and R2-004 are closed by the correction itself.
