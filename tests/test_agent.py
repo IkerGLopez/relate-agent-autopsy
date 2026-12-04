@@ -15,7 +15,16 @@ from typing import Any
 
 import pytest
 
-from autopsy.agent import Caps, LogicFailure, Reply, ToolRequest, TransientFailure, run
+from autopsy.agent import (
+    STOP_REASONS,
+    Caps,
+    LogicFailure,
+    Reply,
+    RunResult,
+    ToolRequest,
+    TransientFailure,
+    run,
+)
 
 
 class Scripted:
@@ -240,3 +249,94 @@ def test_a_reported_overrun_stops_the_run_and_is_recorded() -> None:
     assert result.stop_reason == "max_tokens"
     assert result.consumed_tokens == 120
     assert result.steps[0].fields["x_budget_exceeded"] is True
+
+
+def test_the_seam_carries_the_conversation_and_the_tool_surface() -> None:
+    """§3 names the seam ``next_step(messages, tools)``, so a backend sees the conversation."""
+    backend = Scripted(answered(usage=10))
+
+    result = run(
+        backend,
+        Caps(max_steps=5, max_tokens=1000),
+        execute_tool=no_op,
+        messages=[{"role": "user", "content": "why?"}],
+        tools=[{"type": "function", "function": {"name": "read_document"}}],
+    )
+
+    assert result.stop_reason == "finished"
+    first = backend.asked[0]
+    assert first.messages == ({"role": "user", "content": "why?"},)
+    assert first.tools == ({"type": "function", "function": {"name": "read_document"}},)
+
+
+def test_a_tool_result_reaches_the_next_turn() -> None:
+    """A tool result the model asked for reaches the next request, in chat-completions shape."""
+    backend = Scripted(answered(usage=5, tools=a_tool_call(1)), answered(usage=5))
+
+    def reads(_request: ToolRequest) -> str:
+        return "the refund window is thirty days"
+
+    result = run(backend, Caps(max_steps=8, max_tokens=1000), execute_tool=reads)
+
+    assert result.stop_reason == "finished"
+    assert len(backend.asked) == 2
+    messages = list(backend.asked[1].messages)
+    tool_entries = [message for message in messages if message["role"] == "tool"]
+    assert tool_entries == [
+        {"role": "tool", "tool_call_id": "c1", "content": "the refund window is thirty days"}
+    ]
+    assistant = messages[messages.index(tool_entries[0]) - 1]
+    assert assistant["role"] == "assistant"
+    assert [call["id"] for call in assistant["tool_calls"]] == ["c1"]  # type: ignore[index]
+
+
+def test_the_model_text_is_recorded_on_the_model_call_step() -> None:
+    """§4 requires ``output_ref`` for the model's text, so the loop must carry it out."""
+    backend = Scripted(Reply(text="hola", usage=4))
+
+    result = run(backend, Caps(max_steps=3, max_tokens=100), execute_tool=no_op)
+
+    model_call = result.steps[0]
+    assert model_call.step_type == "model_call"
+    assert model_call.fields["text"] == "hola"
+
+
+def test_every_stop_reason_is_one_of_the_declared_set() -> None:
+    """S17: a reason says what happened, is declared, and never arrives as a bare literal."""
+    endings: dict[str, tuple[Caps, list[Reply | Exception], str]] = {
+        "finish": (Caps(max_steps=5, max_tokens=1000), [answered(usage=10)], "finished"),
+        "step cap": (
+            Caps(max_steps=2, max_tokens=1000),
+            [answered(usage=10, tools=a_tool_call(number)) for number in range(1, 6)],
+            "max_steps",
+        ),
+        "token cap": (Caps(max_steps=5, max_tokens=50), [answered(usage=60)], "max_tokens"),
+        "retry storm": (
+            Caps(max_steps=9, max_tokens=1000, max_retries=1),
+            [transient() for _ in range(5)],
+            "transient_failure_exhausted",
+        ),
+    }
+
+    observed: dict[str, str] = {}
+    for name, (caps, script, _expected) in endings.items():
+        result = run(Scripted(*script), caps, execute_tool=no_op, sleep=lambda seconds: None)
+        assert result.stop_reason in STOP_REASONS, name
+        observed[name] = result.stop_reason
+
+    assert observed == {name: expected for name, (_, _, expected) in endings.items()}
+    with pytest.raises(ValueError):
+        RunResult(steps=(), stop_reason="exhausted", consumed_tokens=0)
+
+
+def test_an_unretried_tool_failure_is_not_an_exhausted_retry() -> None:
+    """§V: a tool failure that is never retried is not a retry budget that ran out."""
+    backend = Scripted(answered(usage=5, tools=a_tool_call(1)))
+
+    def rate_limited(_request: ToolRequest) -> str:
+        raise TransientFailure("rate_limit", "429 from the tool")
+
+    result = run(backend, Caps(max_steps=6, max_tokens=1000), execute_tool=rate_limited)
+
+    assert result.stop_reason == "tool_failure"
+    assert len(backend.asked) == 1

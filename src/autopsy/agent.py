@@ -28,13 +28,22 @@ Three things this module deliberately does not do:
 A tool that cannot run is a failure like any other and never an exception escaping :func:`run`. It is
 recorded twice — the failed ``tool_call`` with ``status`` ``error``, then the ``error`` step naming
 that call — and the run stops: a :class:`LogicFailure` (an invalid tool is one) ends it as
-``logic_failure``, a :class:`TransientFailure` as ``transient_failure_exhausted``. Tool retries are
-not implemented in this unit. Only :class:`BackendFailure` is caught there: any other exception is a
-programming error, and swallowing it would hide a defect behind a clean-looking trace.
+``logic_failure``, a :class:`TransientFailure` as ``tool_failure``. Tool retries are not implemented
+in this unit, so a transient tool failure ends the run on its first attempt: calling that an
+exhausted retry budget would report a retry that never ran (§V). Only :class:`BackendFailure` is
+caught there: any other exception is a programming error, and swallowing it would hide a defect
+behind a clean-looking trace.
+
+The conversation crosses the seam the way ``CONSTITUTION.md`` §3 names it — ``next_step(messages,
+tools)`` — so a backend sees the tool surface and every tool result the model asked for, and needs no
+side channel. The history is a list of plain dicts in OpenAI chat-completions shape, the one wire
+format the closed provider table speaks; the model's own text rides on the ``model_call`` step
+because trace assembly cannot recover what it never received.
 """
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Sequence
@@ -44,7 +53,14 @@ from autopsy.traces import ERROR_KINDS, ERROR_MESSAGE_LIMIT, LOGIC_ERROR_KINDS, 
 #: Why a run stopped. Closed on purpose: a new reason is a decision about what the record says, so it
 #: is named here and not spelled inline at a call site.
 STOP_REASONS = frozenset(
-    {"finished", "max_steps", "max_tokens", "logic_failure", "transient_failure_exhausted"}
+    {
+        "finished",
+        "max_steps",
+        "max_tokens",
+        "logic_failure",
+        "transient_failure_exhausted",
+        "tool_failure",
+    }
 )
 
 #: The default backoff pattern, in milliseconds. Two retries, the same shape `s3` records.
@@ -82,10 +98,16 @@ class Caps:
 
 @dataclass(frozen=True)
 class Turn:
-    """One request for a model reply, carrying what is left of the budget."""
+    """One request for a model reply: what is left of the budget, and the conversation so far.
+
+    ``messages`` and ``tools`` are what ``CONSTITUTION.md`` §3 names in ``next_step(messages,
+    tools)``. They default to empty so a turn that carries neither still describes a run.
+    """
 
     number: int
     max_tokens: int
+    messages: tuple[Mapping[str, object], ...] = ()
+    tools: tuple[Mapping[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,6 +146,14 @@ class RunResult:
     steps: tuple[Step, ...]
     stop_reason: str
     consumed_tokens: int
+
+    def __post_init__(self) -> None:
+        # §V/S17: a stop reason states what happened, so an undeclared one is refused here rather
+        # than left for a reader to interpret. A bare literal is how a record starts lying.
+        if self.stop_reason not in STOP_REASONS:
+            raise ValueError(
+                f"unknown stop reason {self.stop_reason!r}; expected one of {sorted(STOP_REASONS)}"
+            )
 
 
 class Backend(Protocol):
@@ -175,8 +205,16 @@ def run(
     *,
     execute_tool: Callable[[ToolRequest], str],
     sleep: Callable[[float], None] = time.sleep,
+    messages: Sequence[Mapping[str, object]] = (),
+    tools: Sequence[Mapping[str, object]] = (),
 ) -> RunResult:
     """Drive the loop until it decides, hits a cap, or a failure ends it.
+
+    ``messages`` is the conversation the run starts from and ``tools`` the surface the model may
+    call; both are handed to every :class:`Turn`, together with what the run itself appends: an
+    assistant entry naming the calls a reply asked for, and one ``tool`` entry per executed call
+    carrying that tool's summary. Nothing is passed by side channel, because a backend that could
+    not see a tool result could not answer the request that produced it (§3, S16).
 
     ``execute_tool`` runs a tool the model asked for and returns a short summary. It is a parameter
     rather than an import so the loop stays testable with a stand-in, and so the tool surface is a
@@ -189,6 +227,10 @@ def run(
     steps: list[Step] = []
     consumed = 0
     turn = 1
+    # Plain dicts, not the caller's mappings: the history grows during the run, and a frozen
+    # caller's sequence must not be mutated by that growth.
+    history: list[dict[str, object]] = [dict(message) for message in messages]
+    surface: tuple[Mapping[str, object], ...] = tuple(tools)
 
     while True:
         if len(steps) >= caps.max_steps:
@@ -207,7 +249,14 @@ def run(
                 return RunResult(tuple(steps), "max_steps", consumed)
             call_id = f"model-{turn}a{attempt}"
             try:
-                reply = backend.next_step(Turn(number=turn, max_tokens=remaining))
+                reply = backend.next_step(
+                    Turn(
+                        number=turn,
+                        max_tokens=remaining,
+                        messages=tuple(history),
+                        tools=surface,
+                    )
+                )
             except TransientFailure as failure:
                 # §V order: the failed attempt, its error, then the retry.
                 if not _record(steps, caps, _attempt_step(call_id, turn, attempt, failure)):
@@ -255,6 +304,7 @@ def run(
                 "attempt": attempt,
                 "status": "ok",
                 "usage": reply.usage,
+                "text": reply.text,
             }
             if overrun:
                 # §V: the record says what happened. A provider that overshot is a fact about the
@@ -268,6 +318,10 @@ def run(
 
         if not reply.tool_requests:
             return RunResult(tuple(steps), "finished", consumed)
+
+        # What the model asked for, in the wire shape it asked in, so the next request can carry
+        # both the request and its answers (§3, S16).
+        history.append(_assistant_message(reply))
 
         for request in reply.tool_requests:
             # Same rule as a model call: the tool runs only if its step has room, so nothing is
@@ -298,6 +352,9 @@ def run(
             )
             if not _record(steps, caps, tool_step):
                 return RunResult(tuple(steps), "max_steps", consumed)
+            history.append(
+                {"role": "tool", "tool_call_id": request.call_id, "content": summary}
+            )
         turn += 1
 
 
@@ -319,9 +376,33 @@ def _stop_reason_for(failure: BackendFailure) -> str:
     """Why a failed tool ends the run, decided by the kind and not by the class.
 
     A tool is never retried here, so both kinds stop it; but ``invalid_tool`` is a logic failure even
-    if it arrived as a plain :class:`BackendFailure`, and the record must not name another stop.
+    if it arrived as a plain :class:`BackendFailure`, and the record must not name another stop. A
+    transient tool failure is ``tool_failure``, never an exhausted retry budget: nothing was retried,
+    and a record that claims otherwise reports a retry that did not happen (§V, S17).
     """
-    return "logic_failure" if failure.kind in LOGIC_ERROR_KINDS else "transient_failure_exhausted"
+    return "logic_failure" if failure.kind in LOGIC_ERROR_KINDS else "tool_failure"
+
+
+def _assistant_message(reply: Reply) -> dict[str, object]:
+    """The assistant turn in chat-completions shape: its text and the calls it asked for.
+
+    ``arguments`` is JSON text there, not an object, so a backend can send the entry unchanged.
+    """
+    return {
+        "role": "assistant",
+        "content": reply.text,
+        "tool_calls": [
+            {
+                "id": request.call_id,
+                "type": "function",
+                "function": {
+                    "name": request.tool,
+                    "arguments": json.dumps(dict(request.arguments)),
+                },
+            }
+            for request in reply.tool_requests
+        ],
+    }
 
 
 def _failed_tool_step(request: ToolRequest, failure: BackendFailure) -> Step:
