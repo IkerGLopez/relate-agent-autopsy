@@ -128,6 +128,65 @@ is supposed to build on, so they become specs and the seam is corrected before a
   escape `run()` with no step and no stop reason. `R4-retry-after-discarded` moves to T2d because it
   touches the message the transport builds for a 429 and the loop's backoff together.
 
+## Amendment (2026-12-05) — T2d, the producer itself, and three assertions faced
+
+T2c landed as `612c222`. Its body names two new assertions "pins on behaviour the base already had",
+which means they never had a RED. T2d is the producer of S19 and, before it, those assertions are
+measured rather than excused: each one is faced by taking its implementation away and watching the
+test fail. Mutation is the only RED a pin can have, and a pin that survives its mutation was pinning
+nothing.
+
+- **S20** — How a provider attempt becomes a step. S10 established that the contract has no legal
+  shape for an attempt; the mapping therefore has to be total and fixed. Every provider attempt is a
+  `tool_call` with `tool: "model"` — `status: "error"` with `error_kind` and `error_message` when it
+  failed, `status: "ok"` with `args` when it answered — and a turn that answered **also** records the
+  observable as its own `model_call` step, whose `output_ref` names the sidecar that holds the
+  model's text. The reason is mechanical, not aesthetic: `retry.call_id` must name a `tool_call`
+  (`traces.py:493`) and `error.of` must resolve (`traces.py:487`), so making every attempt a
+  `tool_call` is what lets `s3`'s retry shape and the abort of §V be represented at all. Nothing is
+  widened; `trace_version` stays `2`.
+- **S21** — The malformed call is a recorded call. When the model asks for a tool call whose
+  arguments JSON cannot encode, the loop records **that call** with `status: "error"`,
+  `error_kind: "malformed_step"` and no arguments field at all — the arguments have no legal
+  rendering, and writing a stand-in would be the filled-in partial result §V forbids — before the
+  `error` step that restates it. T2c's shape recorded only the restating `error` step, whose `of`
+  named a call no step carried: the abort §V requires was unrepresentable, and this unit is where the
+  producer that has to render it corrects the record instead of inventing the missing row.
+- **S22** — A step's `at` is where it happened. `Step` carries `at` and the loop stamps it when it
+  creates the step, because no later stage can recover a time the record never carried. Assembly
+  never invents an ordering, and a step that arrives without `at` falls back to the assembly instant
+  — declared in the module, never presented as a measurement. `traces.py` requires non-decreasing
+  `at`, so a fallback is legal and a fabricated sequence is not.
+- **S23** — The producer's retrieval is lexical and says so: `strategy: "lexical:tf-idf"`, scored by
+  inverse document frequency over the corpus chunks. `returns[].vector` is `0.0` because no vector
+  score was computed and `traces.py:123` requires the field: the ranking used none of that
+  component, and the strategy names the fact instead of implying a hybrid that never ran (L2).
+  `model_call.context_chunk_ids` is the context at that turn — the retrieved ids plus every chunk of
+  a document a successful `read_document` revealed before it — so `READ` and `INFLUENCED` rest on
+  what the model could actually see.
+- **S24** — One write, and only after the sanitizer has agreed. Trace and sidecars are assembled in
+  memory; `scrub` redacts them and `require_clean` decides. A remaining finding aborts with that
+  finding's path on stderr, exit `1`, and **no file of any kind written** (S9) — not the trace, not a
+  sidecar, not an empty directory. What does get written is written sidecars first and trace last,
+  each through a temporary file and `os.replace`, because the trace names the sidecars and a trace
+  pointing at a file that is not there is a claim without evidence. `record` reads the five live
+  variables through `transport.resolve_live` and imports the transport **inside** its handler:
+  `import autopsy.__main__` may not reach the live path (S1).
+- **S25** — `R4-retry-after-discarded` is closed here. A 429's `Retry-After` (delta-seconds, or an
+  HTTP-date already in the past) travels from `transport.call_model` to the loop's backoff, so a
+  recorded `backoff_ms` is the delay the provider asked for when it asked for one, and
+  `Caps.backoff_for` otherwise. A header that cannot be read is not a delay: it is ignored and the
+  declared backoff is used, because a delay the record cannot justify is worse than the declared one.
+- **S26** — A test that cannot fail is corrected, not kept. The three T2c assertions that added no
+  behaviour were faced by removing the source they pin and observing the failure (L11):
+  `test_the_assistant_entry_carries_the_tool_name_and_json_encoded_arguments` and
+  `test_an_unknown_provider_names_its_offenders_in_the_declared_order` survived only as load-bearing
+  regression pins, and are declared as such; the closing `STOP_REASONS == {STOP_*}` assertion was
+  **dead** — both sides were built from the same constants, so renaming a constant's value changed
+  both sides and the assertion still passed — and is replaced by the literal closed set, which the
+  same mutation now fails. Its words are pinned because they reach a trace as the run's recorded
+  stop reason, so a quiet rename would change what a reader is told.
+
 ## Tasks
 
 | ID | Task | Specs | Route | Commit |
@@ -136,6 +195,7 @@ is supposed to build on, so they become specs and the seam is corrected before a
 | T2 | The producer: `src/autopsy/transport.py` (`urllib`, classified failures, the key read from the environment only), the OpenAI-compatible request/response mapping parameterised by the closed provider table (four
   rows, and one test per row proving the base URL used is the declared one and that the key is read
   only from the environment), the local tool surface the committed traces already name (`read_document`, plus the retrieval step the loop issues), trace assembly with sidecars, the `tool: "model"` encoding of a provider attempt, the sanitizer gate, atomic write, and `python -m autopsy record --out traces/live/<run>.json`. Tests against a local `http.server` stand-in: sanitizer refusal writes nothing, a missing variable exits 2 naming it, the trace validates with `load_trace`, and `build`/`verify` ignore `traces/live/`. | S2, S4, S5, S6, S7, S9, S10 | parent | `feat(live): produce a trace from a live provider` |
+| T2d | The producer proper, per S19: the local tool surface the committed traces already name (`read_document`), the declared lexical retrieval it issues, trace assembly with sidecars and the `tool: "model"` encoding of every provider attempt, the malformed call the abort must be able to name, the sanitizer gate with nothing written on refusal, the atomic write, `python -m autopsy record --out traces/live/<run>.json`, the `traces/live/` ignore, and the 429's `Retry-After` carried to the backoff. Tests prove: an unencodable reply assembles into a trace whose abort names a recorded call, a failed-then-retried model attempt assembles into `tool_call`/`error`/`retry`/`tool_call` that `load_trace` accepts, a finished run's trace validates with its model text in the sidecar `output_ref` names, `build`/`verify` ignore `traces/live/`, a sanitizer finding writes neither file and exits 1, a missing live variable exits 2 naming every offender, and `record` end to end against a local `http.server` stand-in produces a trace `load_trace` accepts. | S20, S21, S22, S23, S24, S25, S26 | parent | four commits |
 | T3 | Three real runs — `groq`, `openrouter` and `google` — one per provider, each with its own key exported in that shell only, all three on the same task, so the comparison is three sessions under three models. Each trace is named `traces/live/<provider>-<model>-<utc>.json`, so the file names who answered. Record: the trace path, the sanitizer's verdict, the `grep -riE '(api[_-]?key\|token\|password\|@[a-z0-9.-]+\.)'` result over `traces/live/`, a `build --out /tmp/…` that proves the trace is ingestible without touching the deliverable, and the bundle's sha256 before and after. The comparison is a table of what each model did —
   stopped at a cap, aborted on a logic failure, or decided — kept here and summarised in `PLAN.md`
   §8, never inside `README.md`'s reproduction path. The `openai` row is exercised by nobody and is
@@ -184,6 +244,25 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L11 (2026-12-05)** — The three T2c assertions that had no RED are faced by mutation, and one of
+  them is dead. Method, identical for all three: take the implementation away in place, run the one
+  test that pins it, restore, and confirm the tree is clean (`git.exe status --short` empty after
+  each). (a) `agent.py` `"function": {"name": request.tool, ...}` → `request.tool.upper()`: `1 failed`,
+  `FAILED tests/test_agent.py::test_the_assistant_entry_carries_the_tool_name_and_json_encoded_arguments`.
+  Load-bearing. (b) `transport.py` `for name in LIVE_VARIABLES:` → `reversed(LIVE_VARIABLES)`:
+  `1 failed`, `FAILED tests/test_transport.py::test_an_unknown_provider_names_its_offenders_in_the_declared_order`.
+  Load-bearing. (c) `agent.py` `STOP_MAX_STEPS = "max_steps"` → `"max_step_count"`: **`1 passed`**,
+  exit `0`. The assertion `STOP_REASONS == {STOP_FINISHED, STOP_MAX_STEPS, …}` builds both sides from
+  the same constants, so it can only fail when two constants collapse into one value; it pins
+  distinctness, never a word. A fourth mutation was run as a control on the classifier the same test
+  table exercises — `_stop_reason_for` returning `STOP_LOGIC_FAILURE` unconditionally: `2 failed`
+  (`test_every_stop_reason_is_one_of_the_declared_set`,
+  `test_an_unretried_tool_failure_is_not_an_exhausted_retry`), which proves the table around the dead
+  assertion is alive and the deadness is the one line. So (a) and (b) are kept and declared as
+  regression pins; (c) is replaced by the literal closed set, and the same mutation now fails it
+  (`1 failed`, S26). The words are pinned because T2d writes the stop reason into the trace, which is
+  the moment a silent rename would start lying to a reader.
+
 - **L10 (2026-12-03)** — T2b landed as `c4d75e5` and its review `review-da3d54265e58a309` closed
   **approved** with the authority burned. One CRITICAL: `http.client.HTTPException` inherits from
   neither `OSError` nor `URLError`, so a truncated chunked body or a garbage status line escaped

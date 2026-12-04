@@ -362,15 +362,18 @@ def test_every_stop_reason_is_one_of_the_declared_set() -> None:
         observed[name] = result.stop_reason
 
     assert observed == {name: expected for name, (_, _, expected, _) in endings.items()}
-    # The constants and the declaration are one set, so a reason cannot arrive spelled the way a
-    # constant happens to be while the declaration says something else.
+    # The words themselves, not the constants they are reached through: an assertion whose two
+    # sides are both built from `STOP_*` can only fail when two constants collapse into one value,
+    # so it pins distinctness and never a spelling. These words leave the process (they are validated
+    # on every `RunResult` and a producer writes the stop reason into its trace), so a rename is a
+    # change a reader would be told about. Pinning them is what makes that rename fail here first.
     assert STOP_REASONS == {
-        STOP_FINISHED,
-        STOP_MAX_STEPS,
-        STOP_MAX_TOKENS,
-        STOP_LOGIC_FAILURE,
-        STOP_TRANSIENT_FAILURE_EXHAUSTED,
-        STOP_TOOL_FAILURE,
+        "finished",
+        "max_steps",
+        "max_tokens",
+        "transient_failure_exhausted",
+        "logic_failure",
+        "tool_failure",
     }
     with pytest.raises(ValueError):
         RunResult(steps=(), stop_reason="exhausted", consumed_tokens=0)
