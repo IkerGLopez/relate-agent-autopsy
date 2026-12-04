@@ -28,11 +28,15 @@ Three things this module deliberately does not do:
 A tool that cannot run is a failure like any other and never an exception escaping :func:`run`. It is
 recorded twice — the failed ``tool_call`` with ``status`` ``error``, then the ``error`` step naming
 that call — and the run stops: a :class:`LogicFailure` (an invalid tool is one) ends it as
-``logic_failure``, a :class:`TransientFailure` as ``tool_failure``. Tool retries are not implemented
-in this unit, so a transient tool failure ends the run on its first attempt: calling that an
-exhausted retry budget would report a retry that never ran (§V). Only :class:`BackendFailure` is
-caught there: any other exception is a programming error, and swallowing it would hide a defect
-behind a clean-looking trace.
+``logic_failure``, a :class:`TransientFailure` as ``tool_failure``. Tool arguments the wire cannot
+encode are the same kind of failure: ``json.dumps`` raises ``TypeError`` for a value it cannot
+represent, so that call is recorded as an ``error`` step with ``malformed_step`` naming the call that
+asked for it, and the run ends as ``logic_failure``; a ``TypeError`` escaping :func:`run` would leave
+the record with no step and no stop reason, which is the one outcome §V's ``malformed_step`` exists
+to prevent. Tool retries are not implemented in this unit, so a transient tool failure ends the run
+on its first attempt: calling that an exhausted retry budget would report a retry that never ran
+(§V). Only :class:`BackendFailure` is caught there: any other exception is a programming error, and
+swallowing it would hide a defect behind a clean-looking trace.
 
 The conversation crosses the seam the way ``CONSTITUTION.md`` §3 names it — ``next_step(messages,
 tools)`` — so a backend sees the tool surface and every tool result the model asked for, and needs no
@@ -43,6 +47,7 @@ because trace assembly cannot recover what it never received.
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from dataclasses import dataclass, field
@@ -50,16 +55,27 @@ from typing import Callable, Mapping, Protocol, Sequence
 
 from autopsy.traces import ERROR_KINDS, ERROR_MESSAGE_LIMIT, LOGIC_ERROR_KINDS, TRANSIENT_ERROR_KINDS
 
+#: The members of :data:`STOP_REASONS`, one name each. :func:`run` returns these and never a bare
+#: literal, so renaming one is a single edit and a typo is a ``ValueError`` from
+#: :class:`RunResult` instead of a record a reader has to interpret (S17, advisory
+#: ``R3-stop-reasons-unused``).
+STOP_FINISHED = "finished"
+STOP_MAX_STEPS = "max_steps"
+STOP_MAX_TOKENS = "max_tokens"
+STOP_LOGIC_FAILURE = "logic_failure"
+STOP_TRANSIENT_FAILURE_EXHAUSTED = "transient_failure_exhausted"
+STOP_TOOL_FAILURE = "tool_failure"
+
 #: Why a run stopped. Closed on purpose: a new reason is a decision about what the record says, so it
 #: is named here and not spelled inline at a call site.
 STOP_REASONS = frozenset(
     {
-        "finished",
-        "max_steps",
-        "max_tokens",
-        "logic_failure",
-        "transient_failure_exhausted",
-        "tool_failure",
+        STOP_FINISHED,
+        STOP_MAX_STEPS,
+        STOP_MAX_TOKENS,
+        STOP_LOGIC_FAILURE,
+        STOP_TRANSIENT_FAILURE_EXHAUSTED,
+        STOP_TOOL_FAILURE,
     }
 )
 
@@ -199,6 +215,22 @@ class LogicFailure(BackendFailure):
         super().__init__(kind, message)
 
 
+class _UnencodableArguments(LogicFailure):
+    """Tool arguments ``json`` cannot encode, carrying the call that asked for them.
+
+    A logic failure, so the run aborts; private, because nothing outside this module records or
+    classifies it. ``call_id`` is what lets :func:`run` name the offending call in the recorded
+    ``error`` step as well as in the message.
+    """
+
+    def __init__(self, call_id: str, tool: str, reason: str) -> None:
+        self.call_id = call_id
+        super().__init__(
+            "malformed_step",
+            f"tool call {call_id} ({tool}) has arguments the wire cannot encode: {reason}",
+        )
+
+
 def run(
     backend: Backend,
     caps: Caps,
@@ -234,11 +266,11 @@ def run(
 
     while True:
         if len(steps) >= caps.max_steps:
-            return RunResult(tuple(steps), "max_steps", consumed)
+            return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
 
         remaining = caps.max_tokens - consumed
         if remaining < 1:
-            return RunResult(tuple(steps), "max_tokens", consumed)
+            return RunResult(tuple(steps), STOP_MAX_TOKENS, consumed)
 
         attempt = 1
         while True:
@@ -246,7 +278,7 @@ def run(
             # here and every step below is recorded through ``_record``. A call made but not
             # recordable would be an attempt §V cannot see, so the check comes before the call.
             if len(steps) >= caps.max_steps:
-                return RunResult(tuple(steps), "max_steps", consumed)
+                return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             call_id = f"model-{turn}a{attempt}"
             try:
                 reply = backend.next_step(
@@ -254,24 +286,28 @@ def run(
                         number=turn,
                         max_tokens=remaining,
                         messages=tuple(history),
-                        tools=surface,
+                        # A turn owns its copy of the surface: a backend that edits a definition it
+                        # was handed must not edit what every later turn sees (advisory
+                        # ``R3-tools-surface-shared``). Deep, because the nested ``function``
+                        # mapping is where a definition's name and parameters live.
+                        tools=copy.deepcopy(surface),
                     )
                 )
             except TransientFailure as failure:
                 # §V order: the failed attempt, its error, then the retry.
                 if not _record(steps, caps, _attempt_step(call_id, turn, attempt, failure)):
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 if not _record(steps, caps, _error_step(call_id, failure)):
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 if attempt > caps.max_retries:
-                    return RunResult(tuple(steps), "transient_failure_exhausted", consumed)
+                    return RunResult(tuple(steps), STOP_TRANSIENT_FAILURE_EXHAUSTED, consumed)
                 retried = f"model-{turn}a{attempt + 1}"
                 delay_ms = caps.backoff_for(attempt)
                 # A retry announces a call that has not been made yet, so it is recorded only when
                 # the attempt it names has room too. Recording it at the edge of the cap would leave
                 # the record naming a call no step ever carries: the invented retry §V forbids.
                 if len(steps) + 2 > caps.max_steps:
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 retry_step = Step(
                     ref=f"{call_id}-retry",
                     step_type="retry",
@@ -283,7 +319,7 @@ def run(
                     },
                 )
                 if not _record(steps, caps, retry_step):
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 # The delay is waited, not merely written down: a retry that hits the provider that
                 # just rate-limited us within milliseconds is not the backoff §V asks for.
                 sleep(delay_ms / 1000)
@@ -291,10 +327,10 @@ def run(
                 continue
             except LogicFailure as failure:
                 if not _record(steps, caps, _attempt_step(call_id, turn, attempt, failure)):
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 if not _record(steps, caps, _error_step(call_id, failure)):
-                    return RunResult(tuple(steps), "max_steps", consumed)
-                return RunResult(tuple(steps), "logic_failure", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
+                return RunResult(tuple(steps), STOP_LOGIC_FAILURE, consumed)
 
             consumed += reply.usage
             overrun = consumed > caps.max_tokens
@@ -311,32 +347,40 @@ def run(
                 # run, so it is written down before the cap stops the loop instead of rounded away.
                 fields["x_budget_exceeded"] = True
             if not _record(steps, caps, Step(ref=call_id, step_type="model_call", fields=fields)):
-                return RunResult(tuple(steps), "max_steps", consumed)
+                return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             if overrun:
-                return RunResult(tuple(steps), "max_tokens", consumed)
+                return RunResult(tuple(steps), STOP_MAX_TOKENS, consumed)
             break
 
         if not reply.tool_requests:
-            return RunResult(tuple(steps), "finished", consumed)
+            return RunResult(tuple(steps), STOP_FINISHED, consumed)
 
         # What the model asked for, in the wire shape it asked in, so the next request can carry
-        # both the request and its answers (§3, S16).
-        history.append(_assistant_message(reply))
+        # both the request and its answers (§3, S16). Arguments JSON cannot encode are a
+        # ``malformed_step`` recorded against the call that asked for them: serializing outside a
+        # guard is how a ``TypeError`` escapes ``run`` with no step and no stop reason (§V, S17).
+        try:
+            assistant = _assistant_message(reply)
+        except _UnencodableArguments as failure:
+            if not _record(steps, caps, _error_step(failure.call_id, failure)):
+                return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
+            return RunResult(tuple(steps), STOP_LOGIC_FAILURE, consumed)
+        history.append(assistant)
 
         for request in reply.tool_requests:
             # Same rule as a model call: the tool runs only if its step has room, so nothing is
             # executed that the record cannot show.
             if len(steps) >= caps.max_steps:
-                return RunResult(tuple(steps), "max_steps", consumed)
+                return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             try:
                 summary = execute_tool(request)
             except BackendFailure as failure:
                 # An invalid tool is a logic failure, and a tool is not retried in this unit, so
                 # either kind records the failed call and its error and ends the run.
                 if not _record(steps, caps, _failed_tool_step(request, failure)):
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 if not _record(steps, caps, _error_step(request.call_id, failure)):
-                    return RunResult(tuple(steps), "max_steps", consumed)
+                    return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
                 return RunResult(tuple(steps), _stop_reason_for(failure), consumed)
             tool_step = Step(
                 ref=request.call_id,
@@ -351,7 +395,7 @@ def run(
                 },
             )
             if not _record(steps, caps, tool_step):
-                return RunResult(tuple(steps), "max_steps", consumed)
+                return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             history.append(
                 {"role": "tool", "tool_call_id": request.call_id, "content": summary}
             )
@@ -380,28 +424,36 @@ def _stop_reason_for(failure: BackendFailure) -> str:
     transient tool failure is ``tool_failure``, never an exhausted retry budget: nothing was retried,
     and a record that claims otherwise reports a retry that did not happen (§V, S17).
     """
-    return "logic_failure" if failure.kind in LOGIC_ERROR_KINDS else "tool_failure"
+    return STOP_LOGIC_FAILURE if failure.kind in LOGIC_ERROR_KINDS else STOP_TOOL_FAILURE
 
 
 def _assistant_message(reply: Reply) -> dict[str, object]:
     """The assistant turn in chat-completions shape: its text and the calls it asked for.
 
     ``arguments`` is JSON text there, not an object, so a backend can send the entry unchanged.
+    A value ``json`` cannot encode raises :class:`_UnencodableArguments`, which names the call that
+    asked for it, instead of the bare ``TypeError``/``ValueError`` the encoder raises: the caller
+    records that as the ``malformed_step`` it is (§V, S17).
     """
     return {
         "role": "assistant",
         "content": reply.text,
-        "tool_calls": [
-            {
-                "id": request.call_id,
-                "type": "function",
-                "function": {
-                    "name": request.tool,
-                    "arguments": json.dumps(dict(request.arguments)),
-                },
-            }
-            for request in reply.tool_requests
-        ],
+        "tool_calls": [_tool_call_entry(request) for request in reply.tool_requests],
+    }
+
+
+def _tool_call_entry(request: ToolRequest) -> dict[str, object]:
+    """One ``tool_calls`` entry, with its arguments encoded inside the only guard they get."""
+    try:
+        arguments = json.dumps(dict(request.arguments))
+    except (TypeError, ValueError) as error:
+        # ``TypeError`` is a value with no JSON form; ``ValueError`` is a circular reference. Both
+        # are statements this wire cannot carry, so neither may leave as a bare exception.
+        raise _UnencodableArguments(request.call_id, request.tool, str(error)) from None
+    return {
+        "id": request.call_id,
+        "type": "function",
+        "function": {"name": request.tool, "arguments": arguments},
     }
 
 

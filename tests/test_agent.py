@@ -11,12 +11,20 @@ failed, its error and its retry are three recorded steps, and a logic failure en
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from autopsy.agent import (
+    STOP_FINISHED,
+    STOP_LOGIC_FAILURE,
+    STOP_MAX_STEPS,
+    STOP_MAX_TOKENS,
     STOP_REASONS,
+    STOP_TOOL_FAILURE,
+    STOP_TRANSIENT_FAILURE_EXHAUSTED,
     Caps,
     LogicFailure,
     Reply,
@@ -303,28 +311,67 @@ def test_the_model_text_is_recorded_on_the_model_call_step() -> None:
 
 def test_every_stop_reason_is_one_of_the_declared_set() -> None:
     """S17: a reason says what happened, is declared, and never arrives as a bare literal."""
-    endings: dict[str, tuple[Caps, list[Reply | Exception], str]] = {
-        "finish": (Caps(max_steps=5, max_tokens=1000), [answered(usage=10)], "finished"),
+
+    def refuses(_request: ToolRequest) -> str:
+        raise LogicFailure("invalid_tool", "there is no tool named read_document")
+
+    def rate_limited(_request: ToolRequest) -> str:
+        raise TransientFailure("rate_limit", "429 from the tool")
+
+    # Every reason ``run`` can return, keyed by the ending that produces it. The expected value is a
+    # constant and not a literal, so the assertion says which one the loop returned, not merely that
+    # some string matched.
+    endings: dict[str, tuple[Caps, list[Reply | Exception], str, Callable[[ToolRequest], str]]] = {
+        "finish": (Caps(max_steps=5, max_tokens=1000), [answered(usage=10)], STOP_FINISHED, no_op),
         "step cap": (
             Caps(max_steps=2, max_tokens=1000),
             [answered(usage=10, tools=a_tool_call(number)) for number in range(1, 6)],
-            "max_steps",
+            STOP_MAX_STEPS,
+            no_op,
         ),
-        "token cap": (Caps(max_steps=5, max_tokens=50), [answered(usage=60)], "max_tokens"),
+        "token cap": (
+            Caps(max_steps=5, max_tokens=50),
+            [answered(usage=60)],
+            STOP_MAX_TOKENS,
+            no_op,
+        ),
         "retry storm": (
             Caps(max_steps=9, max_tokens=1000, max_retries=1),
             [transient() for _ in range(5)],
-            "transient_failure_exhausted",
+            STOP_TRANSIENT_FAILURE_EXHAUSTED,
+            no_op,
+        ),
+        "logic failure": (
+            Caps(max_steps=5, max_tokens=1000),
+            [answered(usage=10, tools=a_tool_call(1))],
+            STOP_LOGIC_FAILURE,
+            refuses,
+        ),
+        "tool failure": (
+            Caps(max_steps=6, max_tokens=1000),
+            [answered(usage=5, tools=a_tool_call(1))],
+            STOP_TOOL_FAILURE,
+            rate_limited,
         ),
     }
 
     observed: dict[str, str] = {}
-    for name, (caps, script, _expected) in endings.items():
-        result = run(Scripted(*script), caps, execute_tool=no_op, sleep=lambda seconds: None)
+    for name, (caps, script, _expected, execute_tool) in endings.items():
+        result = run(Scripted(*script), caps, execute_tool=execute_tool, sleep=lambda seconds: None)
         assert result.stop_reason in STOP_REASONS, name
         observed[name] = result.stop_reason
 
-    assert observed == {name: expected for name, (_, _, expected) in endings.items()}
+    assert observed == {name: expected for name, (_, _, expected, _) in endings.items()}
+    # The constants and the declaration are one set, so a reason cannot arrive spelled the way a
+    # constant happens to be while the declaration says something else.
+    assert STOP_REASONS == {
+        STOP_FINISHED,
+        STOP_MAX_STEPS,
+        STOP_MAX_TOKENS,
+        STOP_LOGIC_FAILURE,
+        STOP_TRANSIENT_FAILURE_EXHAUSTED,
+        STOP_TOOL_FAILURE,
+    }
     with pytest.raises(ValueError):
         RunResult(steps=(), stop_reason="exhausted", consumed_tokens=0)
 
@@ -340,3 +387,99 @@ def test_an_unretried_tool_failure_is_not_an_exhausted_retry() -> None:
 
     assert result.stop_reason == "tool_failure"
     assert len(backend.asked) == 1
+
+
+def test_unencodable_arguments_end_the_run_as_a_malformed_step() -> None:
+    """§V, `R1-assistant-serialize-escape`: nothing escapes ``run`` from the serialize path.
+
+    A set has no JSON form, so ``json.dumps`` raises ``TypeError`` on the way into the assistant
+    entry the next request carries. An exception out of ``run`` would leave the record with no step
+    and no stop reason, so the failure is recorded against the call that asked for the arguments
+    and ends the run as the ``malformed_step`` it is.
+    """
+    executed: list[str] = []
+    call = ToolRequest(
+        call_id="c-unencodable", tool="read_document", arguments={"tags": {"a", "b"}}
+    )
+    backend = Scripted(answered(usage=5, tools=(call,)), answered(usage=5))
+
+    result = run(
+        backend,
+        Caps(max_steps=8, max_tokens=1000),
+        execute_tool=lambda request: (executed.append(request.call_id), "read")[1],
+    )
+
+    assert result.stop_reason == "logic_failure"
+    assert [step.step_type for step in result.steps] == ["model_call", "error"]
+    error = result.steps[-1]
+    assert error.fields["of"] == "c-unencodable"
+    assert error.fields["error_kind"] == "malformed_step"
+    assert "c-unencodable" in str(error.fields["error_message"])
+    # The abort is the end of the run: nothing ran, and the backend was not asked to answer again.
+    assert executed == []
+    assert len(backend.asked) == 1
+
+
+def test_a_backend_cannot_mutate_the_tool_surface_of_a_later_turn() -> None:
+    """`R3-tools-surface-shared`: each turn owns a deep copy, so an edit edits only that turn.
+
+    The messages are copied per turn but the tool surface used to cross the seam by reference, so a
+    backend that renamed a definition it was handed renamed it for every later turn — and for the
+    caller's own list.
+    """
+    definition = {
+        "type": "function",
+        "function": {"name": "read_document", "parameters": {"type": "object"}},
+    }
+    seen: list[Any] = []
+    received: list[str] = []
+
+    class Mutating:
+        """Answers twice, editing the definition it was handed before it answers."""
+
+        def __init__(self) -> None:
+            self._answers: list[Reply] = [
+                answered(usage=5, tools=a_tool_call(1)),
+                answered(usage=5),
+            ]
+
+        def next_step(self, turn: Any) -> Reply:
+            seen.append(turn)
+            # What this turn was actually handed, before the edit below changes it.
+            received.append(turn.tools[0]["function"]["name"])
+            turn.tools[0]["function"]["name"] = "tampered"
+            return self._answers.pop(0)
+
+    result = run(
+        Mutating(), Caps(max_steps=8, max_tokens=1000), execute_tool=no_op, tools=[definition]
+    )
+
+    assert result.stop_reason == "finished"
+    assert len(seen) == 2
+    # Turn two is handed the definition as declared, not the one turn one renamed.
+    assert received == ["read_document", "read_document"]
+    assert seen[0].tools[0] is not seen[1].tools[0]
+    assert definition["function"]["name"] == "read_document"
+
+
+def test_the_assistant_entry_carries_the_tool_name_and_json_encoded_arguments() -> None:
+    """`R3-wire-shape-unproved`: the entry the next request carries, asserted field by field.
+
+    ``arguments`` is JSON text on that wire, not an object, and the name is the tool's own: a
+    backend that sent this entry unchanged has to be sending the request the model made.
+    """
+    arguments = {"doc_id": "doc-poison", "window_days": 30}
+    request = ToolRequest(call_id="c1", tool="read_document", arguments=arguments)
+    backend = Scripted(answered(usage=5, tools=(request,)), answered(usage=5))
+
+    run(backend, Caps(max_steps=8, max_tokens=1000), execute_tool=no_op)
+
+    messages = list(backend.asked[1].messages)
+    assistant = next(message for message in messages if message["role"] == "assistant")
+    (entry,) = assistant["tool_calls"]  # type: ignore[misc]
+    assert entry["id"] == "c1"
+    assert entry["type"] == "function"
+    assert entry["function"]["name"] == request.tool  # type: ignore[index]
+    encoded = entry["function"]["arguments"]  # type: ignore[index]
+    assert isinstance(encoded, str)
+    assert json.loads(encoded) == arguments

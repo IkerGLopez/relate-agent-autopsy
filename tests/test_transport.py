@@ -33,6 +33,7 @@ import pytest
 
 from autopsy.agent import Caps, LogicFailure, TransientFailure
 from autopsy.transport import (
+    LIVE_VARIABLES,
     PROVIDERS,
     LiveConfigError,
     LiveSettings,
@@ -252,6 +253,33 @@ def test_an_unknown_provider_names_the_accepted_set(
     assert KEY not in message
 
 
+def test_an_unknown_provider_names_its_offenders_in_the_declared_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`R2-002`: the message walks ``LIVE_VARIABLES``, so its order cannot drift from it.
+
+    One pass over the declaration reports the unknown provider, the two missing variables and the
+    unreadable ceiling in the order that tuple names them; a second hand-kept list is how the two
+    drift apart.
+    """
+    environ = full(
+        monkeypatch,
+        AUTOPSY_PROVIDER="anthropic",
+        AUTOPSY_MODEL=None,
+        AUTOPSY_API_KEY=None,
+        AUTOPSY_MAX_STEPS="twelve",
+        AUTOPSY_MAX_TOKENS="0",
+    )
+
+    with pytest.raises(LiveConfigError) as raised:
+        resolve_live(environ)
+
+    message = str(raised.value)
+    positions = [message.index(name) for name in LIVE_VARIABLES]
+    assert positions == sorted(positions), message
+    assert KEY not in message
+
+
 def test_a_stray_base_url_variable_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """S7 declares no ``AUTOPSY_BASE_URL``; an endpoint nobody declared is not an endpoint."""
     environ = full(
@@ -464,6 +492,21 @@ def test_a_timeout_is_a_transient_timeout(stand_in: Any) -> None:
         post(base_url, timeout=0.05)
 
     assert raised.value.kind == "timeout"
+
+
+def test_a_timeout_message_describes_the_deadline_it_really_measured(stand_in: Any) -> None:
+    """`R4-per-read-timeout-only`: ``urlopen``'s timeout is per socket operation, not end to end.
+
+    A reply that trickles in for longer than N s in total does not trip it, so a message claiming
+    "no reply within N s" would describe a bound this code never set.
+    """
+    _, base_url = stand_in(delay=0.4)
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url, timeout=0.05)
+
+    message = str(raised.value)
+    assert "0.05 s socket operation" in message
 
 
 @pytest.mark.parametrize("status,kind", [(408, "timeout"), (425, "provider_error")])

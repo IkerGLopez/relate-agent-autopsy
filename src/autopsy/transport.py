@@ -124,32 +124,46 @@ def resolve_live(environ: Mapping[str, str]) -> LiveSettings:
     """Read the five live variables, or refuse with **every** offender named at once (S4).
 
     One error rather than the first failure, because a run that starts from a half-filled
-    environment wastes the human author's time one variable per attempt. Values are never defaulted:
-    an unread ceiling is not a ceiling, and a run without caps spends real money (§2 VI). The key's
-    value is never quoted — a missing key is reported by name, and an empty one is missing.
+    environment wastes the human author's time one variable per attempt. The pass walks
+    :data:`LIVE_VARIABLES` itself, so presence is checked against the declaration and the message
+    names its offenders in the declaration's order; a variable added to that tuple is a variable
+    this function reads, instead of a second hand-kept list that could drift from it (advisory
+    ``R2-002``). Values are never defaulted: an unread ceiling is not a ceiling, and a run without
+    caps spends real money (§2 VI). The key's value is never quoted — a missing key is reported by
+    name, and an empty one is missing.
     """
     problems: list[str] = []
+    read: dict[str, str] = {}
+    ceilings: dict[str, int] = {}
 
-    raw_provider = _text(environ, ENV_PROVIDER, problems)
-    provider = None
-    if raw_provider is not None:
-        # The accepted set is named in exactly one place — ``base_url`` — so the two paths that can
-        # refuse a provider cannot drift apart.
-        try:
-            base_url(raw_provider)
-        except LiveConfigError as error:
-            problems.append(str(error))
+    for name in LIVE_VARIABLES:
+        raw = _value(environ, name)
+        if raw is None:
+            problems.append(f"{name} is required")
+        elif name == ENV_PROVIDER:
+            # The accepted set is named in exactly one place — ``base_url`` — so the two paths that
+            # can refuse a provider cannot drift apart.
+            try:
+                base_url(raw)
+            except LiveConfigError as error:
+                problems.append(str(error))
+            else:
+                read[name] = raw
+        elif name in (ENV_MAX_STEPS, ENV_MAX_TOKENS):
+            ceiling = _positive_int(name, raw, problems)
+            if ceiling is not None:
+                ceilings[name] = ceiling
         else:
-            provider = raw_provider
-
-    model = _text(environ, ENV_MODEL, problems)
-    api_key = _text(environ, ENV_API_KEY, problems)
-    max_steps = _positive_int(environ, ENV_MAX_STEPS, problems)
-    max_tokens = _positive_int(environ, ENV_MAX_TOKENS, problems)
+            read[name] = raw
 
     if problems:
         raise LiveConfigError("cannot start a live run: " + "; ".join(problems))
 
+    provider = read.get(ENV_PROVIDER)
+    model = read.get(ENV_MODEL)
+    api_key = read.get(ENV_API_KEY)
+    max_steps = ceilings.get(ENV_MAX_STEPS)
+    max_tokens = ceilings.get(ENV_MAX_TOKENS)
     # Every value above is present because ``problems`` is empty; the assertions say so to a reader
     # and to a type checker without inventing a placeholder settings object.
     assert provider is not None and model is not None and api_key is not None
@@ -192,8 +206,12 @@ def call_model(
         # network blip, and reporting it as one would make it retryable (§V).
         _raise_for_status(error, settings.api_key)
     except TimeoutError:
+        # The number ``urlopen`` takes is a deadline on one socket operation — connect, or one read
+        # — not an end-to-end bound on the reply, so the message says which deadline expired
+        # instead of claiming nothing arrived within it (advisory ``R4-per-read-timeout-only``).
         raise TransientFailure(
-            "timeout", f"no reply within {timeout} s from {settings.provider}"
+            "timeout",
+            f"no reply from {settings.provider}: a {timeout} s socket operation timed out",
         ) from None
     except urllib.error.URLError as error:
         kind = "timeout" if isinstance(error.reason, TimeoutError) else "network"
@@ -327,34 +345,36 @@ def _redacted(text: str, key: str) -> str:
 
 
 def _describe(reason: object, timeout: float) -> str:
-    """A reason for a connection failure, truncated; the caller redacts it against the key."""
-    text = " ".join(str(reason).split()) or f"timed out after {timeout} s"
+    """A reason for a connection failure, truncated; the caller redacts it against the key.
+
+    The fallback names what the timeout really is: ``urlopen``'s deadline is per socket operation,
+    so a silent reason cannot be reported as an end-to-end wait (advisory
+    ``R4-per-read-timeout-only``).
+    """
+    text = " ".join(str(reason).split()) or f"a {timeout} s socket operation timed out"
     return text[:ERROR_MESSAGE_LIMIT]
 
 
-def _text(environ: Mapping[str, str], name: str, problems: list[str]) -> str | None:
-    """Read one required string, recording a missing one by name only.
+def _value(environ: Mapping[str, str], name: str) -> str | None:
+    """Read one variable's stripped value, or ``None`` when it is missing or blank.
 
-    No value this reads is ever echoed: ``AUTOPSY_API_KEY`` goes through here too, and a name
-    without a value is what keeps a credential out of every message (§2 VI, S2).
+    Presence is reported by :func:`resolve_live`'s own pass over :data:`LIVE_VARIABLES`, so this
+    function only reads and never appends a problem. No value this reads is ever echoed:
+    ``AUTOPSY_API_KEY`` goes through here too, and a name without a value is what keeps a credential
+    out of every message (§2 VI, S2).
     """
     value = environ.get(name)
     if value is None or not value.strip():
-        problems.append(f"{name} is required")
         return None
     return value.strip()
 
 
-def _positive_int(environ: Mapping[str, str], name: str, problems: list[str]) -> int | None:
+def _positive_int(name: str, raw: str, problems: list[str]) -> int | None:
     """Read one cap: a whole number of at least one, never defaulted (§2 VI, S4)."""
-    raw = environ.get(name)
-    if raw is None or not raw.strip():
-        problems.append(f"{name} is required")
-        return None
     try:
-        value = int(raw.strip())
+        value = int(raw)
     except ValueError:
-        problems.append(f"{name}: expected a whole number, got {raw.strip()!r}")
+        problems.append(f"{name}: expected a whole number, got {raw!r}")
         return None
     if value < 1:
         problems.append(f"{name}: must be at least 1, got {value}")
