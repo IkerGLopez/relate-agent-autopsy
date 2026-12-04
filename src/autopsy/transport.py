@@ -32,6 +32,7 @@ only as the reason, never used to reclassify.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -72,6 +73,10 @@ LIVE_VARIABLES = (ENV_PROVIDER, ENV_MODEL, ENV_API_KEY, ENV_MAX_STEPS, ENV_MAX_T
 #: not serve is a configuration fact, so it is neither retried (§V) nor recorded as a session: there
 #: is no session, and a trace of nothing would be the invented trace S4 forbids.
 CONFIG_STATUSES = frozenset({401, 403, 404})
+
+#: What stands in for the run's key if a provider reflects it into an error body. A visible token
+#: rather than a silent removal, so a reader of the trace can see that something was withheld.
+REDACTED = "[REDACTED]"
 
 
 class LiveConfigError(Exception):
@@ -185,7 +190,7 @@ def call_model(
     except urllib.error.HTTPError as error:
         # HTTPError is a URLError subclass, so it is caught first: a refused request is not a
         # network blip, and reporting it as one would make it retryable (§V).
-        _raise_for_status(error)
+        _raise_for_status(error, settings.api_key)
     except TimeoutError:
         raise TransientFailure(
             "timeout", f"no reply within {timeout} s from {settings.provider}"
@@ -193,26 +198,46 @@ def call_model(
     except urllib.error.URLError as error:
         kind = "timeout" if isinstance(error.reason, TimeoutError) else "network"
         raise TransientFailure(
-            kind, f"no reply from {settings.provider}: {_describe(error.reason, timeout)}"
+            kind,
+            f"no reply from {settings.provider}: "
+            f"{_redacted(_describe(error.reason, timeout), settings.api_key)}",
         ) from None
     except OSError as error:
         raise TransientFailure(
-            "network", f"no reply from {settings.provider}: {_describe(error, timeout)}"
+            "network",
+            f"no reply from {settings.provider}: "
+            f"{_redacted(_describe(error, timeout), settings.api_key)}",
+        ) from None
+    except http.client.HTTPException as error:
+        # ``http.client.HTTPException`` is neither an ``OSError`` nor a ``URLError``, so without
+        # this branch a wire that broke mid-answer escapes the loop with no step and no stop
+        # reason: ``IncompleteRead`` out of ``response.read()`` when a chunked body is truncated
+        # by a provider or an intermediary, and ``BadStatusLine``/``LineTooLong`` out of
+        # ``urlopen``. A truncated stream or a garbage status line is a fault on the wire, not a
+        # statement the loop has to accept, so it is a provider error §V may retry (S3, §V).
+        raise TransientFailure(
+            "provider_error",
+            f"no readable reply from {settings.provider}: "
+            f"{_redacted(_describe(error, timeout), settings.api_key)}",
         ) from None
 
     return _decode(body)
 
 
-def _raise_for_status(error: urllib.error.HTTPError) -> NoReturn:
+def _raise_for_status(error: urllib.error.HTTPError, key: str) -> NoReturn:
     """Turn a refused request into the failure class the loop understands.
 
     The message carries the status and a short reason, never the key and never the request body: an
-    ``error_message`` is written to the trace and read by a stranger afterwards (§2 VI, S2).
+    ``error_message`` is written to the trace and read by a stranger afterwards (§2 VI, S2). The
+    reason is the provider's own wording, so it is redacted against ``key`` before it becomes a
+    message — an endpoint that echoes the ``Authorization`` header into its error body would
+    otherwise record the credential.
     """
     status = error.code
     reason = _provider_message(error)
     detail = f"HTTP {status}" + (f" {error.reason}" if error.reason else "")
-    message = f"{detail}: {reason}" if reason else detail
+    # The whole message, because the reason phrase in the status line is the provider's text too.
+    message = _redacted(f"{detail}: {reason}" if reason else detail, key)
 
     if status == 429:
         raise TransientFailure("rate_limit", message) from None
@@ -223,9 +248,17 @@ def _raise_for_status(error: urllib.error.HTTPError) -> NoReturn:
             f"{ENV_PROVIDER}/{ENV_MODEL}: the provider refused the request ({message}); "
             "check the accepted provider, the model name and the key in the environment"
         ) from None
-    # Every other 4xx is the provider refusing the request, which is deterministic by construction:
-    # 400 and 422 are here on purpose, whatever their body says about context length (advisory
-    # ``R4-request-growth``). A body never reclassifies a status.
+    # The two 4xx statuses that are not the provider refusing the statement: 408 is the provider
+    # declining to wait and 425 is explicitly retryable (RFC 9110 §15.5.9, RFC 8470 §5.2). They
+    # belong to §V's transient side, so they are decided before the deterministic branch below.
+    if status == 408:
+        raise TransientFailure("timeout", message) from None
+    if status == 425:
+        raise TransientFailure("provider_error", message) from None
+    # Every *other* 4xx is the provider refusing this particular request, so a repeated identical
+    # request earns the same answer: 400 and 422 are here on purpose, whatever their body says
+    # about context length (advisory ``R4-request-growth``). A body never reclassifies a status,
+    # and the statuses a body could reclassify — 408 and 425 — are already decided above.
     if 400 <= status < 500:
         raise LogicFailure("malformed_step", message) from None
     # An unexpected 1xx/3xx: the reply is not one this wire declares, so it cannot be read as a
@@ -280,8 +313,21 @@ def _decode(body: bytes) -> dict[str, Any]:
     return document
 
 
+def _redacted(text: str, key: str) -> str:
+    """``text`` with every occurrence of the run's key replaced by :data:`REDACTED` (§2 VI, S2).
+
+    Only provider-controlled text needs this, and it needs it because that text becomes an
+    ``error_message`` in the trace: whatever an endpoint chooses to echo is not trusted to be free
+    of the credential the request carried in its ``Authorization`` header.
+    """
+    if not key:
+        # ``str.replace("", …)`` would splice the marker between every character.
+        return text
+    return text.replace(key, REDACTED)
+
+
 def _describe(reason: object, timeout: float) -> str:
-    """A reason for a connection failure, truncated and never a key."""
+    """A reason for a connection failure, truncated; the caller redacts it against the key."""
     text = " ".join(str(reason).split()) or f"timed out after {timeout} s"
     return text[:ERROR_MESSAGE_LIMIT]
 

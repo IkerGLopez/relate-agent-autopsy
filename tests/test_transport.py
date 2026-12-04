@@ -81,6 +81,7 @@ class Recorder:
     body: bytes = b"{}"
     content_type: str = "application/json"
     delay: float = 0.0
+    truncated: bool = False
     requests: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -104,6 +105,9 @@ class _Handler(BaseHTTPRequestHandler):
         if recorder.delay:
             time.sleep(recorder.delay)
         try:
+            if recorder.truncated:
+                self._truncated_chunked(recorder)
+                return
             self.send_response(recorder.status)
             self.send_header("Content-Type", recorder.content_type)
             self.send_header("Content-Length", str(len(recorder.body)))
@@ -113,6 +117,20 @@ class _Handler(BaseHTTPRequestHandler):
             # The client hung up first (the timeout case) or the delay outlived the test. That is
             # the outcome the test asked for, not an error of the stand-in.
             pass
+
+    def _truncated_chunked(self, recorder: Recorder) -> None:
+        """Announce a chunked body, send part of one chunk, hang up mid-chunk.
+
+        That is what a provider or an intermediary does when the reply is cut off: the declared
+        chunk is longer than the bytes that arrive, so the client cannot finish reading it.
+        """
+        self.send_response(recorder.status)
+        self.send_header("Content-Type", recorder.content_type)
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        self.wfile.write(b'20\r\n{"choices": [')
+        self.wfile.flush()
+        self.close_connection = True
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - base class spelling
         """Silence: a suite that prints request lines is noise, not evidence."""
@@ -134,10 +152,11 @@ def stand_in() -> Iterator[Any]:
         body: bytes | None = None,
         payload: Any = REPLY,
         delay: float = 0.0,
+        truncated: bool = False,
     ) -> tuple[Recorder, str]:
         if body is None:
             body = json.dumps(payload).encode("utf-8")
-        recorder = Recorder(status=status, body=body, delay=delay)
+        recorder = Recorder(status=status, body=body, delay=delay, truncated=truncated)
         server = _Server(("127.0.0.1", 0), _Handler)
         server.recorder = recorder
         thread = threading.Thread(
@@ -445,6 +464,61 @@ def test_a_timeout_is_a_transient_timeout(stand_in: Any) -> None:
         post(base_url, timeout=0.05)
 
     assert raised.value.kind == "timeout"
+
+
+@pytest.mark.parametrize("status,kind", [(408, "timeout"), (425, "provider_error")])
+def test_a_request_timeout_status_is_transient(
+    stand_in: Any, status: int, kind: str
+) -> None:
+    """`R4-gateway-4xx-misread-as-logic` and `R2-004`: not every remaining 4xx is deterministic.
+
+    HTTP 408 Request Timeout is the provider declining to wait, and HTTP 425 Too Early is
+    explicitly retryable (RFC 8470 §5.2). Neither is the provider refusing the statement the loop
+    made, so neither may abort a run that repeating would let through (§V, S3).
+    """
+    _, base_url = stand_in(status=status, payload={"error": {"message": "try again later"}})
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == kind
+    assert str(status) in str(raised.value)
+
+
+def test_the_key_never_appears_in_a_provider_message(stand_in: Any) -> None:
+    """`R1-provider-error-echo`: an endpoint may reflect the ``Authorization`` header back.
+
+    Its ``error.message`` is provider-controlled text, and that text is written to the trace as
+    ``error_message``, where a stranger reads it afterwards. The run's key is therefore removed
+    before the message is raised, not trusted not to appear (§2 VI, S2).
+    """
+    _, base_url = stand_in(
+        status=500,
+        payload={"error": {"message": f"incorrect api key provided: {KEY}"}},
+    )
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    message = str(raised.value)
+    assert KEY not in message
+    assert "[REDACTED]" in message
+    assert "incorrect api key provided" in message
+
+
+def test_a_truncated_chunked_body_is_a_transient_failure(stand_in: Any) -> None:
+    """`R4-unclassified-wire-exceptions`: a body cut mid-chunk is a wire fault, not a statement.
+
+    ``http.client`` reports it as ``IncompleteRead``, an ``HTTPException`` that is neither an
+    ``OSError`` nor a ``URLError``. Left uncaught, it escapes :func:`autopsy.agent.run` with no
+    step and no stop reason, so it is classified here as a provider fault §V may retry (§V, S3).
+    """
+    _, base_url = stand_in(truncated=True)
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == "provider_error"
 
 
 def test_an_unreachable_endpoint_is_a_transient_network_failure() -> None:
