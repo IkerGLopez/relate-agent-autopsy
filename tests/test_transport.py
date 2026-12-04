@@ -1,0 +1,525 @@
+"""T2b of ``odd/tasks/m7-live-path.md``: the wire, the closed provider table and the config errors.
+
+Three rules are pinned here and nothing else:
+
+* **S7** — one wire, one closed table. ``AUTOPSY_PROVIDER`` names a row of four declared names, each
+  mapped to one documented base URL, and an unknown name is a configuration error that prints the
+  accepted set. There is no ``AUTOPSY_BASE_URL``, so a stray one changes nothing.
+* **S4** — the five live variables are read from the environment, and a missing or invalid one is
+  refused **naming every offender at once**, so a run never starts from a partly-filled environment.
+* **S2** — no key in a message, ever. The key travels in the ``Authorization`` header of one request
+  and nowhere else: not in the body, not in the path, not in an error's text.
+
+No socket here leaves ``127.0.0.1``: every call is answered by an ``http.server`` stand-in on a free
+loopback port, so this file passes on a machine with no network and no ``relate`` binary. Failure
+classification is asserted by the type *and* the kind the loop already understands
+(``autopsy.agent``), because a transient failure is retried and a logic failure is not (§V).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Iterator
+
+import pytest
+
+from autopsy.agent import Caps, LogicFailure, TransientFailure
+from autopsy.transport import (
+    PROVIDERS,
+    LiveConfigError,
+    LiveSettings,
+    call_model,
+    resolve_live,
+)
+
+#: A value shaped like a real key, so any echo of it is unmistakable in an assertion.
+KEY = "sk-test-DO-NOT-LEAK-0123456789abcdef"
+
+PAYLOAD: dict[str, Any] = {
+    "model": "test-model",
+    "messages": [{"role": "user", "content": "summarise doc-1"}],
+    "max_tokens": 128,
+}
+
+REPLY: dict[str, Any] = {
+    "id": "chatcmpl-1",
+    "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}}],
+    "usage": {"prompt_tokens": 9, "completion_tokens": 1, "total_tokens": 10},
+}
+
+ENV_NAMES = (
+    "AUTOPSY_PROVIDER",
+    "AUTOPSY_MODEL",
+    "AUTOPSY_API_KEY",
+    "AUTOPSY_MAX_STEPS",
+    "AUTOPSY_MAX_TOKENS",
+)
+
+#: S7's table, written out here as the declaration a judge can compare the code against. A fifth
+#: provider is one row in the code and one row in this list; nothing else in this file changes.
+DOCUMENTED_URLS = {
+    "openai": "https://api.openai.com/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "google": "https://generativelanguage.googleapis.com/v1beta/openai",
+}
+
+
+@dataclass
+class Recorder:
+    """What the stand-in saw, and what it answers with."""
+
+    status: int = 200
+    body: bytes = b"{}"
+    content_type: str = "application/json"
+    delay: float = 0.0
+    requests: list[dict[str, Any]] = field(default_factory=list)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """Answer one ``POST`` with the recorder's reply and remember the request."""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self) -> None:  # noqa: N802 - the base class names it this way
+        recorder: Recorder = self.server.recorder  # type: ignore[attr-defined]
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
+        recorder.requests.append(
+            {
+                "method": self.command,
+                "path": self.path,
+                "headers": {name.lower(): value for name, value in self.headers.items()},
+                "body": body,
+            }
+        )
+        if recorder.delay:
+            time.sleep(recorder.delay)
+        try:
+            self.send_response(recorder.status)
+            self.send_header("Content-Type", recorder.content_type)
+            self.send_header("Content-Length", str(len(recorder.body)))
+            self.end_headers()
+            self.wfile.write(recorder.body)
+        except OSError:
+            # The client hung up first (the timeout case) or the delay outlived the test. That is
+            # the outcome the test asked for, not an error of the stand-in.
+            pass
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - base class spelling
+        """Silence: a suite that prints request lines is noise, not evidence."""
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    recorder: Recorder
+
+
+@pytest.fixture
+def stand_in() -> Iterator[Any]:
+    """Start a loopback server per call, and always shut every one of them down."""
+    started: list[tuple[_Server, threading.Thread]] = []
+
+    def start(
+        *,
+        status: int = 200,
+        body: bytes | None = None,
+        payload: Any = REPLY,
+        delay: float = 0.0,
+    ) -> tuple[Recorder, str]:
+        if body is None:
+            body = json.dumps(payload).encode("utf-8")
+        recorder = Recorder(status=status, body=body, delay=delay)
+        server = _Server(("127.0.0.1", 0), _Handler)
+        server.recorder = recorder
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
+        thread.start()
+        started.append((server, thread))
+        host, port = server.server_address[:2]
+        return recorder, f"http://{host}:{port}"
+
+    yield start
+    for server, thread in started:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def settings_at(base_url: str, *, key: str = KEY) -> LiveSettings:
+    """Settings pointing at the stand-in; the production URL is proven by the table tests."""
+    return LiveSettings(
+        provider="openai",
+        model="test-model",
+        api_key=key,
+        url=base_url,
+        caps=Caps(max_steps=12, max_tokens=40_000),
+    )
+
+
+def post(base_url: str, *, timeout: float = 2.0, key: str = KEY) -> dict[str, Any]:
+    return call_model(settings_at(base_url, key=key), PAYLOAD, timeout=timeout)
+
+
+def full(monkeypatch: pytest.MonkeyPatch, **overrides: str | None) -> Mapping[str, str]:
+    """Fill all five variables, then apply the overrides; ``None`` means "left out"."""
+    for name in ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    values: dict[str, str] = {
+        "AUTOPSY_PROVIDER": "groq",
+        "AUTOPSY_MODEL": "llama-3.1-8b-instant",
+        "AUTOPSY_API_KEY": KEY,
+        "AUTOPSY_MAX_STEPS": "12",
+        "AUTOPSY_MAX_TOKENS": "40000",
+    }
+    values.update(overrides)
+    for name, value in values.items():
+        if value is not None:
+            monkeypatch.setenv(name, value)
+    return os.environ
+
+
+# ---------------------------------------------------------------------------------------------
+# S7 — the closed provider table
+# ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("provider,url", sorted(DOCUMENTED_URLS.items()))
+def test_each_provider_row_resolves_to_its_documented_url(
+    monkeypatch: pytest.MonkeyPatch, provider: str, url: str
+) -> None:
+    """One test per row: the name yields its own base URL, not a shared default."""
+    settings = resolve_live(full(monkeypatch, AUTOPSY_PROVIDER=provider))
+
+    assert settings.provider == provider
+    assert settings.url == url
+    assert PROVIDERS[provider] == url
+
+
+def test_the_provider_table_is_closed_and_read_only() -> None:
+    """Four rows, no more; a fifth entry is a decision, not an assignment at run time."""
+    assert set(PROVIDERS) == set(DOCUMENTED_URLS)
+    assert dict(PROVIDERS) == DOCUMENTED_URLS
+    with pytest.raises(TypeError):
+        PROVIDERS["openai"] = "http://127.0.0.1:9"  # type: ignore[index]
+
+
+@pytest.mark.parametrize("unknown", ["anthropic", "OPENAI", "ollama"])
+def test_an_unknown_provider_names_the_accepted_set(
+    monkeypatch: pytest.MonkeyPatch, unknown: str
+) -> None:
+    """Never a fallback and never a free-form URL: the error prints the accepted set.
+
+    The table is case-sensitive, so ``OPENAI`` is unknown rather than a spelling of ``openai``: a
+    provider name that silently resolves to another row does not say who answered.
+    """
+    with pytest.raises(LiveConfigError) as raised:
+        resolve_live(full(monkeypatch, AUTOPSY_PROVIDER=unknown))
+
+    message = str(raised.value)
+    assert "AUTOPSY_PROVIDER" in message
+    assert unknown in message
+    for accepted in DOCUMENTED_URLS:
+        assert accepted in message
+    assert KEY not in message
+
+
+def test_a_stray_base_url_variable_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S7 declares no ``AUTOPSY_BASE_URL``; an endpoint nobody declared is not an endpoint."""
+    environ = full(
+        monkeypatch,
+        AUTOPSY_PROVIDER="google",
+        AUTOPSY_BASE_URL="http://127.0.0.1:9/v1",
+        OPENAI_BASE_URL="http://127.0.0.1:9/v1",
+    )
+
+    settings = resolve_live(environ)
+
+    assert settings.url == DOCUMENTED_URLS["google"]
+
+
+# ---------------------------------------------------------------------------------------------
+# S4 — the five variables, every offender named at once, no key echoed
+# ---------------------------------------------------------------------------------------------
+
+
+def test_every_missing_variable_is_named_in_one_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run never starts from a partly-filled environment: one error names all five."""
+    for name in ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+    with pytest.raises(LiveConfigError) as raised:
+        resolve_live(os.environ)
+
+    message = str(raised.value)
+    for name in ENV_NAMES:
+        assert name in message, f"{name} is missing from the message"
+
+
+def test_every_invalid_variable_is_named_at_once_and_the_key_is_never_echoed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-integer, non-positive and unknown values are the same kind of offender."""
+    environ = full(
+        monkeypatch,
+        AUTOPSY_PROVIDER="anthropic",
+        AUTOPSY_MAX_STEPS="twelve",
+        AUTOPSY_MAX_TOKENS="0",
+    )
+
+    with pytest.raises(LiveConfigError) as raised:
+        resolve_live(environ)
+
+    message = str(raised.value)
+    assert "AUTOPSY_PROVIDER" in message
+    assert "AUTOPSY_MAX_STEPS" in message
+    assert "AUTOPSY_MAX_TOKENS" in message
+    assert "AUTOPSY_MODEL" not in message
+    assert "AUTOPSY_API_KEY" not in message
+    assert KEY not in message
+    assert KEY not in repr(raised.value)
+
+
+def test_a_missing_key_is_named_and_its_value_never_printed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty key is a missing key, reported by name only."""
+    with pytest.raises(LiveConfigError) as raised:
+        resolve_live(full(monkeypatch, AUTOPSY_API_KEY=None))
+
+    message = str(raised.value)
+    assert "AUTOPSY_API_KEY" in message
+    assert KEY not in message
+
+
+def test_the_settings_repr_hides_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dataclass repr reaches a log line more easily than anything else in the code."""
+    settings = resolve_live(full(monkeypatch))
+
+    assert KEY not in repr(settings)
+    assert KEY not in str(settings)
+    assert settings.api_key == KEY
+    assert settings.caps == Caps(max_steps=12, max_tokens=40_000)
+
+
+def test_the_caps_come_from_the_two_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both ceilings are read as written: no default, no rounding, no unit guess."""
+    settings = resolve_live(full(monkeypatch, AUTOPSY_MAX_STEPS="3", AUTOPSY_MAX_TOKENS="900"))
+
+    assert settings.caps.max_steps == 3
+    assert settings.caps.max_tokens == 900
+
+
+# ---------------------------------------------------------------------------------------------
+# The wire: one POST, the key in the header and nowhere else
+# ---------------------------------------------------------------------------------------------
+
+
+def test_a_successful_call_returns_the_parsed_object(stand_in: Any) -> None:
+    """The reply is the decoded JSON object, unreshaped: the mapping is not this unit's job."""
+    recorder, base_url = stand_in()
+
+    answer = post(base_url)
+
+    assert answer == REPLY
+    assert len(recorder.requests) == 1
+
+
+def test_the_key_travels_in_the_authorization_header_and_nowhere_else(stand_in: Any) -> None:
+    """S2: one header carries the credential; the body, the path and the other headers do not."""
+    recorder, base_url = stand_in()
+
+    post(base_url)
+
+    request = recorder.requests[0]
+    headers = request["headers"]
+    assert headers["authorization"] == f"Bearer {KEY}"
+    assert headers["content-type"] == "application/json"
+    assert request["method"] == "POST"
+    assert request["path"] == "/chat/completions"
+    assert json.loads(request["body"]) == PAYLOAD
+    assert KEY.encode() not in request["body"]
+    assert KEY not in request["path"]
+    for name, value in headers.items():
+        if name != "authorization":
+            assert KEY not in value, f"the key leaked into the {name} header"
+
+
+# ---------------------------------------------------------------------------------------------
+# Failure classification: the kind decides whether the loop may retry (§V)
+# ---------------------------------------------------------------------------------------------
+
+
+def test_http_429_is_a_transient_rate_limit(stand_in: Any) -> None:
+    _, base_url = stand_in(status=429, payload={"error": {"message": "slow down"}})
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == "rate_limit"
+    assert "429" in str(raised.value)
+
+
+@pytest.mark.parametrize("status", [500, 502, 503])
+def test_http_5xx_is_a_transient_provider_error(stand_in: Any, status: int) -> None:
+    _, base_url = stand_in(status=status, payload={"error": {"message": "upstream is unwell"}})
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == "provider_error"
+    assert str(status) in str(raised.value)
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_rejected_request_is_a_logic_failure(stand_in: Any, status: int) -> None:
+    """A statement the provider refuses is deterministic, so it is never retried."""
+    _, base_url = stand_in(status=status, payload={"error": {"message": "messages is required"}})
+
+    with pytest.raises(LogicFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == "malformed_step"
+    assert not isinstance(raised.value, TransientFailure)
+    assert str(status) in str(raised.value)
+
+
+def test_a_context_length_error_is_a_logic_failure_not_a_transient_one(stand_in: Any) -> None:
+    """`R4-request-growth`: too big for the window is a size fact, not a network blip.
+
+    Retrying it burns the retry budget on a request that cannot shrink by being repeated, so the
+    body's wording must never promote it to transient.
+    """
+    _, base_url = stand_in(
+        status=400,
+        payload={
+            "error": {
+                "message": "This model's maximum context length is 8192 tokens. However, your "
+                "messages resulted in 12000 tokens.",
+                "type": "invalid_request_error",
+            }
+        },
+    )
+
+    with pytest.raises(LogicFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == "malformed_step"
+    assert not isinstance(raised.value, TransientFailure)
+    assert KEY not in str(raised.value)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_credential_or_model_failure_is_a_configuration_error(stand_in: Any, status: int) -> None:
+    """Nothing ran, so there is no session event and no trace: the run never started."""
+    recorder, base_url = stand_in(
+        status=status, payload={"error": {"message": "no such model"}}
+    )
+
+    with pytest.raises(LiveConfigError) as raised:
+        post(base_url)
+
+    message = str(raised.value)
+    assert str(status) in message
+    assert "AUTOPSY_PROVIDER" in message
+    assert "AUTOPSY_MODEL" in message
+    assert "no such model" in message
+    assert KEY not in message
+    assert len(recorder.requests) == 1
+
+
+def test_a_timeout_is_a_transient_timeout(stand_in: Any) -> None:
+    """The provider did not answer in time; §V retries this, visibly."""
+    _, base_url = stand_in(delay=0.4)
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url, timeout=0.05)
+
+    assert raised.value.kind == "timeout"
+
+
+def test_an_unreachable_endpoint_is_a_transient_network_failure() -> None:
+    """Loopback with nothing listening: refused, not resolved, nothing leaves the machine."""
+    holder = _Server(("127.0.0.1", 0), _Handler)
+    host, port = holder.server_address[:2]
+    holder.server_close()
+
+    with pytest.raises(TransientFailure) as raised:
+        post(f"http://{host}:{port}")
+
+    assert raised.value.kind == "network"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"[1, 2, 3]", b"", b"not json at all", b'"a string"'],
+    ids=["array", "empty", "garbage", "string"],
+)
+def test_a_2xx_body_that_is_not_a_json_object_is_a_logic_failure(
+    stand_in: Any, body: bytes
+) -> None:
+    """A body the loop cannot read is a malformed step, never a retried one."""
+    _, base_url = stand_in(status=200, body=body)
+
+    with pytest.raises(LogicFailure) as raised:
+        post(base_url)
+
+    assert raised.value.kind == "malformed_step"
+    assert not isinstance(raised.value, TransientFailure)
+
+
+def test_no_message_carries_the_key_or_the_request_body(stand_in: Any) -> None:
+    """S2: the text that reaches a log line or a trace is the status and a short reason."""
+    marker = "SENTINEL-OF-THE-REQUEST-BODY"
+    payload = dict(PAYLOAD)
+    payload["messages"] = [{"role": "user", "content": marker}]
+    _, base_url = stand_in(status=500, payload={"error": {"message": "upstream exploded"}})
+
+    with pytest.raises(TransientFailure) as raised:
+        call_model(settings_at(base_url), payload, timeout=2.0)
+
+    message = str(raised.value)
+    assert "upstream exploded" in message
+    assert marker not in message
+    assert KEY not in message
+
+
+# ---------------------------------------------------------------------------------------------
+# S1 — the offline path never reaches the wire
+# ---------------------------------------------------------------------------------------------
+
+_ISOLATION = """
+import sys
+
+import autopsy.__main__
+
+reached = "autopsy.transport" in sys.modules
+print("TRANSPORT-IMPORTED:", reached)
+assert not reached, "autopsy.__main__ pulled in autopsy.transport"
+"""
+
+
+def test_importing_the_cli_does_not_import_the_transport() -> None:
+    """`R3-t1-row-missing-import-proof`: no module on the offline path reaches the live wire.
+
+    A subprocess, because this test session has already imported the transport; only a fresh
+    interpreter can prove what the CLI alone pulls in.
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", _ISOLATION],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
+    assert result.stdout.strip() == "TRANSPORT-IMPORTED: False"

@@ -1,0 +1,317 @@
+"""The wire of the optional live path (T2b of ``odd/tasks/m7-live-path.md``).
+
+Three decisions live here, and each has a reason that is not a preference:
+
+* **One wire format, no SDK** (S7). All four accepted providers speak OpenAI-compatible chat
+  completions, so the request and the reply have one shape and ``CONSTITUTION.md`` §3's rule that no
+  provider SDK owns the loop stays true without an argument. The transport is ``urllib.request`` and
+  ``json`` from the standard library; a dependency here would buy a client we do not use.
+* **A closed table, no ``AUTOPSY_BASE_URL``** (S7). ``PROVIDERS`` maps four names to their
+  documented base URLs, and an unknown name is a configuration error that prints the accepted set.
+  An open endpoint would be a seventh variable the human author has to place by hand and an
+  arbitrary egress surface this project never needs, so it does not exist. A fifth provider is one
+  row and one test.
+* **The classification belongs to the wire, the retry belongs to the loop** (S3, §V). This module
+  never retries: it raises the two failure classes ``autopsy.agent`` already understands, and the
+  loop records the failed attempt, its error and the retry so a retry that happened is a visible
+  node and one that did not cannot be invented.
+
+Two boundaries are deliberately not crossed here. Nothing assembles a trace and nothing writes a
+file — that is T2c. And nothing about a key is ever put into a message: the key reaches the
+``Authorization`` header of one request and no ``str()``, ``repr()``, exception message or log line
+carries it (``CONSTITUTION.md`` §2 VI, S2). That is why :class:`LiveSettings` keeps ``api_key`` out
+of its ``repr``, which is where a dataclass normally leaks it.
+
+Why a request that is too big for the model's window is **not** transient (advisory
+``R4-request-growth``): every attempt carries the whole accumulated conversation, so a context
+overflow is a deterministic fact about the size of a request that repeating does not shrink.
+Classifying it as transient would spend the retry budget on a request that cannot succeed the second
+time. HTTP 400 and 422 are therefore logic failures whatever their body says — the body is quoted
+only as the reason, never used to reclassify.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, NoReturn
+
+from autopsy.agent import Caps, LogicFailure, TransientFailure
+from autopsy.traces import ERROR_MESSAGE_LIMIT
+
+#: The accepted providers and the base URL each one documents for OpenAI-compatible chat
+#: completions. Read-only: a fifth row is a decision with its own commit, not an assignment at run
+#: time.
+PROVIDERS: Mapping[str, str] = MappingProxyType(
+    {
+        "openai": "https://api.openai.com/v1",
+        "groq": "https://api.groq.com/openai/v1",
+        "openrouter": "https://openrouter.ai/api/v1",
+        "google": "https://generativelanguage.googleapis.com/v1beta/openai",
+    }
+)
+
+#: The one path every accepted provider serves the chat-completions endpoint on.
+CHAT_COMPLETIONS_PATH = "/chat/completions"
+
+ENV_PROVIDER = "AUTOPSY_PROVIDER"
+ENV_MODEL = "AUTOPSY_MODEL"
+ENV_API_KEY = "AUTOPSY_API_KEY"
+ENV_MAX_STEPS = "AUTOPSY_MAX_STEPS"
+ENV_MAX_TOKENS = "AUTOPSY_MAX_TOKENS"
+
+#: Every variable a live run reads, in the order the error message reports them. There is no sixth:
+#: ``AUTOPSY_BASE_URL`` does not exist by decision (S7).
+LIVE_VARIABLES = (ENV_PROVIDER, ENV_MODEL, ENV_API_KEY, ENV_MAX_STEPS, ENV_MAX_TOKENS)
+
+#: HTTP statuses that mean the run never started. A rejected credential or a model the provider does
+#: not serve is a configuration fact, so it is neither retried (§V) nor recorded as a session: there
+#: is no session, and a trace of nothing would be the invented trace S4 forbids.
+CONFIG_STATUSES = frozenset({401, 403, 404})
+
+
+class LiveConfigError(Exception):
+    """The live path was misconfigured, so nothing ran and nothing is written.
+
+    Distinct from :class:`autopsy.agent.BackendFailure` on purpose: it is not a session event and
+    it has no ``error_kind``, because it must not reach a trace. A missing variable, an unknown
+    provider and a rejected credential are the same outcome — nothing happened — reported with
+    different text.
+    """
+
+
+@dataclass(frozen=True)
+class LiveSettings:
+    """What a live run needs, resolved before the first byte is spent.
+
+    ``api_key`` is ``repr=False`` because a dataclass ``repr`` is the shortest path from a
+    credential to a log line (``CONSTITUTION.md`` §2 VI). Equality and construction still use it;
+    only the printed form does not.
+    """
+
+    provider: str
+    model: str
+    api_key: str = field(repr=False)
+    url: str
+    caps: Caps
+
+
+def base_url(provider: str) -> str:
+    """The documented base URL for ``provider``, or a configuration error naming the accepted set.
+
+    A separate function because the table is closed here and nowhere else: a caller that wanted to
+    widen it would have to change this module, which is the point.
+    """
+    try:
+        return PROVIDERS[provider]
+    except KeyError:
+        raise LiveConfigError(
+            f"{ENV_PROVIDER}: unknown provider {provider!r}; "
+            f"accepted: {', '.join(sorted(PROVIDERS))}"
+        ) from None
+
+
+def resolve_live(environ: Mapping[str, str]) -> LiveSettings:
+    """Read the five live variables, or refuse with **every** offender named at once (S4).
+
+    One error rather than the first failure, because a run that starts from a half-filled
+    environment wastes the human author's time one variable per attempt. Values are never defaulted:
+    an unread ceiling is not a ceiling, and a run without caps spends real money (§2 VI). The key's
+    value is never quoted — a missing key is reported by name, and an empty one is missing.
+    """
+    problems: list[str] = []
+
+    raw_provider = _text(environ, ENV_PROVIDER, problems)
+    provider = None
+    if raw_provider is not None:
+        # The accepted set is named in exactly one place — ``base_url`` — so the two paths that can
+        # refuse a provider cannot drift apart.
+        try:
+            base_url(raw_provider)
+        except LiveConfigError as error:
+            problems.append(str(error))
+        else:
+            provider = raw_provider
+
+    model = _text(environ, ENV_MODEL, problems)
+    api_key = _text(environ, ENV_API_KEY, problems)
+    max_steps = _positive_int(environ, ENV_MAX_STEPS, problems)
+    max_tokens = _positive_int(environ, ENV_MAX_TOKENS, problems)
+
+    if problems:
+        raise LiveConfigError("cannot start a live run: " + "; ".join(problems))
+
+    # Every value above is present because ``problems`` is empty; the assertions say so to a reader
+    # and to a type checker without inventing a placeholder settings object.
+    assert provider is not None and model is not None and api_key is not None
+    assert max_steps is not None and max_tokens is not None
+    return LiveSettings(
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        url=PROVIDERS[provider],
+        caps=Caps(max_steps=max_steps, max_tokens=max_tokens),
+    )
+
+
+def call_model(
+    settings: LiveSettings, payload: Mapping[str, Any], *, timeout: float
+) -> dict[str, Any]:
+    """One ``POST`` to the provider's chat-completions endpoint; the decoded JSON object back.
+
+    It never retries and it never decides a retry: a failure leaves as one of the two classes the
+    loop already understands (:class:`autopsy.agent.TransientFailure` — rate limit, provider
+    error, timeout, network — or :class:`autopsy.agent.LogicFailure` — ``malformed_step``), and
+    §V's attempt → error → retry sequence is recorded by the caller. A rejected credential or an
+    unknown model leaves as :class:`LiveConfigError` instead, because nothing ran.
+    """
+    request = urllib.request.Request(
+        settings.url + CHAT_COMPLETIONS_PATH,
+        data=json.dumps(dict(payload)).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {settings.api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read()
+    except urllib.error.HTTPError as error:
+        # HTTPError is a URLError subclass, so it is caught first: a refused request is not a
+        # network blip, and reporting it as one would make it retryable (§V).
+        _raise_for_status(error)
+    except TimeoutError:
+        raise TransientFailure(
+            "timeout", f"no reply within {timeout} s from {settings.provider}"
+        ) from None
+    except urllib.error.URLError as error:
+        kind = "timeout" if isinstance(error.reason, TimeoutError) else "network"
+        raise TransientFailure(
+            kind, f"no reply from {settings.provider}: {_describe(error.reason, timeout)}"
+        ) from None
+    except OSError as error:
+        raise TransientFailure(
+            "network", f"no reply from {settings.provider}: {_describe(error, timeout)}"
+        ) from None
+
+    return _decode(body)
+
+
+def _raise_for_status(error: urllib.error.HTTPError) -> NoReturn:
+    """Turn a refused request into the failure class the loop understands.
+
+    The message carries the status and a short reason, never the key and never the request body: an
+    ``error_message`` is written to the trace and read by a stranger afterwards (§2 VI, S2).
+    """
+    status = error.code
+    reason = _provider_message(error)
+    detail = f"HTTP {status}" + (f" {error.reason}" if error.reason else "")
+    message = f"{detail}: {reason}" if reason else detail
+
+    if status == 429:
+        raise TransientFailure("rate_limit", message) from None
+    if 500 <= status < 600:
+        raise TransientFailure("provider_error", message) from None
+    if status in CONFIG_STATUSES:
+        raise LiveConfigError(
+            f"{ENV_PROVIDER}/{ENV_MODEL}: the provider refused the request ({message}); "
+            "check the accepted provider, the model name and the key in the environment"
+        ) from None
+    # Every other 4xx is the provider refusing the request, which is deterministic by construction:
+    # 400 and 422 are here on purpose, whatever their body says about context length (advisory
+    # ``R4-request-growth``). A body never reclassifies a status.
+    if 400 <= status < 500:
+        raise LogicFailure("malformed_step", message) from None
+    # An unexpected 1xx/3xx: the reply is not one this wire declares, so it cannot be read as a
+    # decision, and it is not the provider refusing the request either. Treated as a provider fault,
+    # which §V may retry, because a request that never produced a readable answer is not a statement
+    # the loop has to accept.
+    raise TransientFailure("provider_error", message) from None
+
+
+def _provider_message(error: urllib.error.HTTPError) -> str:
+    """A short reason from the error body, or ``""`` when there is none to quote.
+
+    Only the provider's own ``error.message`` (or ``message``) is used, truncated to the trace's
+    limit, so the wording is a reason rather than a body dump.
+    """
+    try:
+        raw = error.read()
+    except OSError:
+        return ""
+    finally:
+        error.close()
+    try:
+        document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return ""
+    if not isinstance(document, dict):
+        return ""
+    failure = document.get("error")
+    if isinstance(failure, dict):
+        candidate = failure.get("message")
+    else:
+        candidate = document.get("message")
+    if not isinstance(candidate, str):
+        return ""
+    return " ".join(candidate.split())[:ERROR_MESSAGE_LIMIT] or ""
+
+
+def _decode(body: bytes) -> dict[str, Any]:
+    """The reply as a JSON object, or a logic failure: a body the loop cannot read is a step it
+    cannot record, and it is not retried into readability (§V)."""
+    try:
+        document = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise LogicFailure(
+            "malformed_step", "the provider answered with a body that is not JSON"
+        ) from None
+    if not isinstance(document, dict):
+        raise LogicFailure(
+            "malformed_step",
+            f"the provider answered with a JSON {type(document).__name__} instead of an object",
+        ) from None
+    return document
+
+
+def _describe(reason: object, timeout: float) -> str:
+    """A reason for a connection failure, truncated and never a key."""
+    text = " ".join(str(reason).split()) or f"timed out after {timeout} s"
+    return text[:ERROR_MESSAGE_LIMIT]
+
+
+def _text(environ: Mapping[str, str], name: str, problems: list[str]) -> str | None:
+    """Read one required string, recording a missing one by name only.
+
+    No value this reads is ever echoed: ``AUTOPSY_API_KEY`` goes through here too, and a name
+    without a value is what keeps a credential out of every message (§2 VI, S2).
+    """
+    value = environ.get(name)
+    if value is None or not value.strip():
+        problems.append(f"{name} is required")
+        return None
+    return value.strip()
+
+
+def _positive_int(environ: Mapping[str, str], name: str, problems: list[str]) -> int | None:
+    """Read one cap: a whole number of at least one, never defaulted (§2 VI, S4)."""
+    raw = environ.get(name)
+    if raw is None or not raw.strip():
+        problems.append(f"{name} is required")
+        return None
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        problems.append(f"{name}: expected a whole number, got {raw.strip()!r}")
+        return None
+    if value < 1:
+        problems.append(f"{name}: must be at least 1, got {value}")
+        return None
+    return value
+
