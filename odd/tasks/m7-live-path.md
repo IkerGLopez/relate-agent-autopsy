@@ -154,6 +154,16 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L7 (2026-12-03)** — T1 landed as `c073643` and **deviates from its own row**: the row asked for a
+  `ReplayBackend` reference implementation, and none was written. The seam is proven by the `Backend`
+  protocol plus a scripted backend in the tests, which exercises the loop against the failure shapes
+  `s3` and `s4` commit; a replay backend that nothing consumes would be a stub claiming an
+  implementation it does not have, and its mapping from a trace's steps to `Reply`/`ToolRequest` is
+  itself a design decision that belongs with whatever first needs it. The second implementation of §3
+  therefore still does not exist as a backend, and that stays declared rather than papered over with
+  an unused class. Also settled while implementing: `max_steps` counts **recorded steps**, not turns,
+  because `Session.step_count` reports what a reader will count; the step-cap test was changed from
+  `max_steps=2` to `max_steps=4` for that reason and its assertions were not weakened.
 - **L6 (2026-12-03)** — Free tiers are third-party processors of the input text. The corpus is
   synthetic (`corpus/refunds.md`, `corpus/shipping-faq.md`), so no personal datum leaves the machine and
   §VI is not at risk; that a free tier may retain inputs is declared next to the optional route in
