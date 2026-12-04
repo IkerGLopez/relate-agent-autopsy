@@ -125,6 +125,46 @@ def test_the_retry_budget_is_bounded() -> None:
     assert result.stop_reason == "transient_failure_exhausted"
 
 
+def test_the_step_cap_holds_through_a_retry_storm() -> None:
+    backend = Scripted(*[transient() for _ in range(10)])
+
+    result = run(
+        backend,
+        Caps(max_steps=3, max_tokens=1000, max_retries=5),
+        execute_tool=no_op,
+    )
+
+    assert len(result.steps) <= 3
+    assert result.stop_reason == "max_steps"
+
+
+def test_a_one_step_cap_cannot_be_overrun_by_a_retry() -> None:
+    backend = Scripted(transient(), answered(usage=10))
+
+    result = run(backend, Caps(max_steps=1, max_tokens=1000), execute_tool=no_op)
+
+    assert len(result.steps) == 1
+    assert result.stop_reason == "max_steps"
+
+
+def test_a_tool_that_cannot_run_aborts_and_is_recorded() -> None:
+    backend = Scripted(answered(usage=10, tools=a_tool_call(1)))
+
+    def refuses(_request: ToolRequest) -> str:
+        raise LogicFailure("invalid_tool", "there is no tool named read_document")
+
+    result = run(backend, Caps(max_steps=5, max_tokens=1000), execute_tool=refuses)
+
+    assert result.stop_reason == "logic_failure"
+    call, error = result.steps[-2:]
+    assert call.step_type == "tool_call"
+    assert call.fields["status"] == "error"
+    assert call.fields["error_kind"] == "invalid_tool"
+    assert call.fields["error_message"] == "there is no tool named read_document"
+    assert error.step_type == "error"
+    assert error.fields["of"] == call.ref
+
+
 def test_a_reported_overrun_stops_the_run_and_is_recorded() -> None:
     backend = Scripted(answered(usage=120, tools=a_tool_call(1)))
 

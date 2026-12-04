@@ -15,7 +15,17 @@ Three things this module deliberately does not do:
   asks for, so they live here and not in a backend that could be swapped for one with other habits.
 * It does not pick a step id or a timestamp. A step counted here is a step the trace will carry, so
   ``Caps.max_steps`` is measured against what ``Session.step_count`` will report: a cap of twelve
-  cannot end with a fifteen-row trace.
+  cannot end with a fifteen-row trace. That holds inside the retry loop too, because every append
+  goes through :func:`_record`: an attempt, its error and its retry are three steps of the *same*
+  budget, so a storm of transient failures stops at the cap instead of counting past it, and a
+  refused step ends the run before another backend call is made.
+
+A tool that cannot run is a failure like any other and never an exception escaping :func:`run`. It is
+recorded twice — the failed ``tool_call`` with ``status`` ``error``, then the ``error`` step naming
+that call — and the run stops: a :class:`LogicFailure` (an invalid tool is one) ends it as
+``logic_failure``, a :class:`TransientFailure` as ``transient_failure_exhausted``. Tool retries are
+not implemented in this unit. Only :class:`BackendFailure` is caught there: any other exception is a
+programming error, and swallowing it would hide a defect behind a clean-looking trace.
 """
 
 from __future__ import annotations
@@ -179,32 +189,42 @@ def run(
 
         attempt = 1
         while True:
+            # The retry loop spends from the same budget as everything else, so the cap is checked
+            # here and every step below is recorded through ``_record``. A call made but not
+            # recordable would be an attempt §V cannot see, so the check comes before the call.
+            if len(steps) >= caps.max_steps:
+                return RunResult(tuple(steps), "max_steps", consumed)
             call_id = f"model-{turn}a{attempt}"
             try:
                 reply = backend.next_step(Turn(number=turn, max_tokens=remaining))
             except TransientFailure as failure:
-                steps.append(_attempt_step(call_id, turn, attempt, failure))
-                steps.append(_error_step(call_id, failure))
+                # §V order: the failed attempt, its error, then the retry.
+                if not _record(steps, caps, _attempt_step(call_id, turn, attempt, failure)):
+                    return RunResult(tuple(steps), "max_steps", consumed)
+                if not _record(steps, caps, _error_step(call_id, failure)):
+                    return RunResult(tuple(steps), "max_steps", consumed)
                 if attempt > caps.max_retries:
                     return RunResult(tuple(steps), "transient_failure_exhausted", consumed)
                 retried = f"model-{turn}a{attempt + 1}"
-                steps.append(
-                    Step(
-                        ref=f"{call_id}-retry",
-                        step_type="retry",
-                        fields={
-                            "retry_of": call_id,
-                            "call_id": retried,
-                            "attempt": attempt + 1,
-                            "backoff_ms": caps.backoff_for(attempt),
-                        },
-                    )
+                retry_step = Step(
+                    ref=f"{call_id}-retry",
+                    step_type="retry",
+                    fields={
+                        "retry_of": call_id,
+                        "call_id": retried,
+                        "attempt": attempt + 1,
+                        "backoff_ms": caps.backoff_for(attempt),
+                    },
                 )
+                if not _record(steps, caps, retry_step):
+                    return RunResult(tuple(steps), "max_steps", consumed)
                 attempt += 1
                 continue
             except LogicFailure as failure:
-                steps.append(_attempt_step(call_id, turn, attempt, failure))
-                steps.append(_error_step(call_id, failure))
+                if not _record(steps, caps, _attempt_step(call_id, turn, attempt, failure)):
+                    return RunResult(tuple(steps), "max_steps", consumed)
+                if not _record(steps, caps, _error_step(call_id, failure)):
+                    return RunResult(tuple(steps), "max_steps", consumed)
                 return RunResult(tuple(steps), "logic_failure", consumed)
 
             consumed += reply.usage
@@ -220,7 +240,8 @@ def run(
                 # §V: the record says what happened. A provider that overshot is a fact about the
                 # run, so it is written down before the cap stops the loop instead of rounded away.
                 fields["x_budget_exceeded"] = True
-            steps.append(Step(ref=call_id, step_type="model_call", fields=fields))
+            if not _record(steps, caps, Step(ref=call_id, step_type="model_call", fields=fields)):
+                return RunResult(tuple(steps), "max_steps", consumed)
             if overrun:
                 return RunResult(tuple(steps), "max_tokens", consumed)
             break
@@ -229,24 +250,74 @@ def run(
             return RunResult(tuple(steps), "finished", consumed)
 
         for request in reply.tool_requests:
+            # Same rule as a model call: the tool runs only if its step has room, so nothing is
+            # executed that the record cannot show.
             if len(steps) >= caps.max_steps:
                 return RunResult(tuple(steps), "max_steps", consumed)
-            summary = execute_tool(request)
-            steps.append(
-                Step(
-                    ref=request.call_id,
-                    step_type="tool_call",
-                    fields={
-                        "call_id": request.call_id,
-                        "tool": request.tool,
-                        "attempt": 1,
-                        "status": "ok",
-                        "arguments": dict(request.arguments),
-                        "result_summary": summary[:ERROR_MESSAGE_LIMIT],
-                    },
-                )
+            try:
+                summary = execute_tool(request)
+            except BackendFailure as failure:
+                # An invalid tool is a logic failure, and a tool is not retried in this unit, so
+                # either kind records the failed call and its error and ends the run.
+                if not _record(steps, caps, _failed_tool_step(request, failure)):
+                    return RunResult(tuple(steps), "max_steps", consumed)
+                if not _record(steps, caps, _error_step(request.call_id, failure)):
+                    return RunResult(tuple(steps), "max_steps", consumed)
+                return RunResult(tuple(steps), _stop_reason_for(failure), consumed)
+            tool_step = Step(
+                ref=request.call_id,
+                step_type="tool_call",
+                fields={
+                    "call_id": request.call_id,
+                    "tool": request.tool,
+                    "attempt": 1,
+                    "status": "ok",
+                    "arguments": dict(request.arguments),
+                    "result_summary": summary[:ERROR_MESSAGE_LIMIT],
+                },
             )
+            if not _record(steps, caps, tool_step):
+                return RunResult(tuple(steps), "max_steps", consumed)
         turn += 1
+
+
+def _record(steps: list[Step], caps: Caps, step: Step) -> bool:
+    """Append ``step`` while the budget still has room, and report whether it landed.
+
+    Every append in this module goes through here, because a step is exactly what
+    ``Session.step_count`` will count: appending without this check is how a cap of twelve ends up
+    with a nineteen-row trace. A ``False`` return means the caller must stop the run at once, with
+    no further step and no further backend call.
+    """
+    if len(steps) >= caps.max_steps:
+        return False
+    steps.append(step)
+    return True
+
+
+def _stop_reason_for(failure: BackendFailure) -> str:
+    """Why a failed tool ends the run, decided by the kind and not by the class.
+
+    A tool is never retried here, so both kinds stop it; but ``invalid_tool`` is a logic failure even
+    if it arrived as a plain :class:`BackendFailure`, and the record must not name another stop.
+    """
+    return "logic_failure" if failure.kind in LOGIC_ERROR_KINDS else "transient_failure_exhausted"
+
+
+def _failed_tool_step(request: ToolRequest, failure: BackendFailure) -> Step:
+    return Step(
+        ref=request.call_id,
+        step_type="tool_call",
+        fields={
+            "call_id": request.call_id,
+            "tool": request.tool,
+            "attempt": 1,
+            "status": "error",
+            "arguments": dict(request.arguments),
+            "error_kind": failure.kind,
+            "error_message": failure.message[:ERROR_MESSAGE_LIMIT],
+        },
+    )
 
 
 def _attempt_step(call_id: str, turn: int, attempt: int, failure: BackendFailure) -> Step:
