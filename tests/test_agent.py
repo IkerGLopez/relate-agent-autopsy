@@ -1,0 +1,135 @@
+"""T1 of ``odd/tasks/m7-live-path.md``: the loop, the caps and the failure classifier.
+
+``CONSTITUTION.md`` §3 gives the agent loop one seam and two implementations. This file pins the
+seam's contract with no network, no key and no provider: a scripted backend stands in for every
+model, so the four rules a live run must obey are provable before one byte is spent.
+
+The trace *document* is not assembled here — ``traces.py`` owns that, and T2 owns the mapping.
+What is pinned here is the loop's own behaviour, which is what makes §V observable: an attempt that
+failed, its error and its retry are three recorded steps, and a logic failure ends the run.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from autopsy.agent import Caps, LogicFailure, Reply, ToolRequest, TransientFailure, run
+
+
+class Scripted:
+    """A backend that answers from a script and remembers what it was asked."""
+
+    def __init__(self, *answers: Reply | Exception) -> None:
+        self._answers = list(answers)
+        self.asked: list[Any] = []
+
+    def next_step(self, turn: Any) -> Reply:
+        self.asked.append(turn)
+        if self._answers:
+            answer = self._answers.pop(0)
+        else:
+            answer = Reply(text="the script ran out", usage=1)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def answered(usage: int = 10, tools: tuple[ToolRequest, ...] = ()) -> Reply:
+    return Reply(text="done", usage=usage, tool_requests=tools)
+
+
+def a_tool_call(number: int = 1) -> tuple[ToolRequest, ...]:
+    return (ToolRequest(call_id=f"c{number}", tool="read_document", arguments={"doc_id": "doc"}),)
+
+
+def transient(kind: str = "rate_limit") -> TransientFailure:
+    return TransientFailure(kind, "429 from the provider")
+
+
+def no_op(_request: ToolRequest) -> str:
+    return "read"
+
+
+def test_caps_refuse_a_budget_that_could_not_be_enforced() -> None:
+    with pytest.raises(ValueError):
+        Caps(max_steps=0, max_tokens=100)
+    with pytest.raises(ValueError):
+        Caps(max_steps=1, max_tokens=0)
+
+
+def test_a_failure_kind_can_only_be_built_in_its_own_class() -> None:
+    with pytest.raises(ValueError):
+        TransientFailure("invalid_tool", "a logic kind is not transient")
+    with pytest.raises(ValueError):
+        LogicFailure("rate_limit", "a transient kind is not logic")
+    with pytest.raises(ValueError):
+        TransientFailure("nonsense", "not a kind at all")
+
+
+def test_the_step_cap_stops_before_an_over_budget_call() -> None:
+    backend = Scripted(*[answered(tools=a_tool_call(number)) for number in range(10)])
+
+    result = run(backend, Caps(max_steps=4, max_tokens=1000), execute_tool=no_op)
+
+    assert len(backend.asked) == 2
+    assert result.stop_reason == "max_steps"
+    assert [step.step_type for step in result.steps].count("tool_call") == 2
+
+
+def test_the_token_cap_is_sent_as_the_remaining_budget() -> None:
+    backend = Scripted(
+        answered(usage=40, tools=a_tool_call(1)),
+        answered(usage=10),
+    )
+
+    result = run(backend, Caps(max_steps=5, max_tokens=100), execute_tool=no_op)
+
+    assert [turn.max_tokens for turn in backend.asked] == [100, 60]
+    assert result.consumed_tokens == 50
+
+
+def test_a_transient_failure_records_the_attempt_its_error_and_the_retry() -> None:
+    backend = Scripted(transient(), answered(usage=10))
+
+    result = run(backend, Caps(max_steps=5, max_tokens=1000), execute_tool=no_op)
+
+    assert [step.step_type for step in result.steps] == ["model_call", "error", "retry", "model_call"]
+    attempt, error, retry, _second = result.steps
+    assert attempt.fields["status"] == "error"
+    assert attempt.fields["error_kind"] == "rate_limit"
+    assert error.fields["of"] == attempt.ref
+    assert retry.fields["attempt"] == 2
+    assert retry.fields["backoff_ms"] == Caps(max_steps=5, max_tokens=1000).backoff_ms[0]
+    assert result.stop_reason == "finished"
+
+
+def test_a_logic_failure_aborts_without_a_retry() -> None:
+    backend = Scripted(LogicFailure("malformed_step", "the reply is not the agreed JSON"))
+
+    result = run(backend, Caps(max_steps=5, max_tokens=1000), execute_tool=no_op)
+
+    assert len(backend.asked) == 1
+    assert [step.step_type for step in result.steps] == ["model_call", "error"]
+    assert result.steps[-1].fields["error_kind"] == "malformed_step"
+    assert result.stop_reason == "logic_failure"
+
+
+def test_the_retry_budget_is_bounded() -> None:
+    backend = Scripted(*[transient() for _ in range(10)])
+
+    result = run(backend, Caps(max_steps=9, max_tokens=1000, max_retries=2), execute_tool=no_op)
+
+    assert len(backend.asked) == 3
+    assert result.stop_reason == "transient_failure_exhausted"
+
+
+def test_a_reported_overrun_stops_the_run_and_is_recorded() -> None:
+    backend = Scripted(answered(usage=120, tools=a_tool_call(1)))
+
+    result = run(backend, Caps(max_steps=5, max_tokens=100), execute_tool=no_op)
+
+    assert result.stop_reason == "max_tokens"
+    assert result.consumed_tokens == 120
+    assert result.steps[0].fields["x_budget_exceeded"] is True

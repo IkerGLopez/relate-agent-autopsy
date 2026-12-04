@@ -1,0 +1,161 @@
+# M7 live path — the optional producer of traces
+
+Branch `feat/m7-live-path`, off `main` at `2b0a641`. Plan authority: `PLAN.md` §2 D2, §3.1, §4 OW17,
+§5 rows IV and V; constitutional authority: `CONSTITUTION.md` §2 IV, V and VI, §3, §4 (Evidence);
+design authority: `DESIGN.md` §4 (trace format), §4.4 (failure classes), §6.6 (what retrieval cannot
+establish). Sibling document: `odd/tasks/m7-reopen.md`, which closed the abort half of principle V and
+whose L5 trap (a rebuild changes the bundle's sha256) binds this work too.
+
+This document is the specification a worker reads; it quotes rather than restates.
+
+## Specs
+
+- **S1** — Principle IV, verbatim (`CONSTITUTION.md` §2): "The demonstration, its three queries and
+  every check run from committed traces and the committed store: no API key, no network, no live
+  model. The live path is an optional producer of traces, never a prerequisite for inspecting them."
+  Operationally: `build`, `demo`, `verify` and the whole suite keep passing with sockets refused and
+  every `AUTOPSY_*` variable unset; no module on their import path may reach the live transport.
+- **S2** — Principle VI, verbatim (`CONSTITUTION.md` §2): "No credential, API key, token or personal
+  datum appears in code, logs, evidence, committed traces, the `.rl` store or memory. Credentials are
+  read from the environment, and the repository commits only `.env.example`. Every live run carries a
+  hard cap on steps and tokens." Operationally: the five live variables are read from the environment
+  and never written down; the sanitizer runs on the assembled trace **and** on every sidecar before
+  either reaches the disk; no key, token or datum appears in a commit, a log line or an error message.
+- **S3** — Principle V, verbatim (`CONSTITUTION.md` §2): "Transient failures — network, rate limits,
+  provider timeouts — may be retried with backoff, and **each attempt is a visible node**: the failed
+  call, its error, and the retry. Logic failures (invalid tool, malformed step, impossible state) are
+  recorded and abort rather than being retried into agreement. Partial results are never filled in to
+  look complete." Operationally: the live backend never retries; the loop records the failed attempt
+  and decides the retry, so a retry that happened cannot be invisible and one that did not cannot be
+  invented.
+- **S4** — The human author's instruction, verbatim (this session): *"Lo que yo tengo que traer, y vos
+  no podés suponer: 1. El proveedor y el modelo exactos (AUTOPSY_PROVIDER, AUTOPSY_MODEL). 2. La API
+  key puesta en el entorno por mí. El harness deniega todo path que matchee `.env`, así que ni vos ni
+  tus workers pueden leerla ni escribirla. 3. Los topes duros: AUTOPSY_MAX_STEPS y AUTOPSY_MAX_TOKENS.
+  Sin topes no se corre nada"*, and *"Nunca simular una corrida, nunca inventar una traza «como si»
+  hubiera corrido."* Operationally: `record` is the only command that reads those five variables; a
+  missing or invalid one is an error naming **every** missing variable, exit code `2`, and nothing is
+  written. An unread value is never defaulted, and a run that did not happen is never reported as one.
+- **S5** — The golden rule, verbatim: *"La ruta en vivo produce trazas; no cambia el deliverable. El
+  store commiteado, las tres consultas y `autopsy verify` tienen que seguir funcionando exactamente
+  igual sin red y sin key."* Operationally: `store/autopsy.rl`, its manifest, `queries/*.cypher`,
+  `policies/`, `corpus/` and `traces/s1`–`s4` are not modified by this work; the bundle's sha256 is
+  measured before and after and is identical.
+- **S6** — Decision taken by the human author, verbatim answer: *"★ A — queda en tu disco, fuera de
+  git"*. The produced trace lands under `traces/live/`, which is git-ignored; **no live trace is
+  committed**; `trace_version` stays `2` and no field is added, renamed or widened. `load_traces` uses a
+  non-recursive `*.json` glob (`traces.py:660`), so `build` and `verify` never see the directory —
+  a fact this work relies on and pins with a test rather than assumes.
+- **S7** — Provider decision, verbatim answer: *"★ OpenAI-compatible chat completions"*. One wire
+  format, `POST` to the provider's own chat-completions endpoint; **no SDK** — `CONSTITUTION.md` §3
+  says no provider SDK owns the loop, and `AGENTS.md` "Dependency policy" makes a new dependency its
+  own decision with its own commit. The transport is `urllib.request` plus `json` from the standard
+  library. `AUTOPSY_PROVIDER` names a **closed table** in the
+  code — `openai`, `groq`, `openrouter`, `google` — each mapped to one documented base URL, and an
+  unknown value is a configuration error that prints the accepted set. There is no `AUTOPSY_BASE_URL`:
+  an open endpoint would add a seventh variable the human author must place by hand, and an arbitrary
+  egress surface this project does not need. A fifth entry is one row and one test.
+- **S8** — Cap decision, verbatim answer: *"★ 12 pasos / 40.000 tokens"*. Both caps are enforced in the
+  loop: `max_steps` counts recorded steps and stops before an over-budget call; `max_tokens` is sent to
+  the provider as the request's own `max_tokens` (the remaining budget, never an unbounded call) and
+  accounted from the reported usage. Exceeding either is recorded (`x_stopped`, `x_budget_exceeded`)
+  and is never rounded down into a clean result. A capped run is a session that did not decide.
+- **S9** — Sanitizer decision, verbatim answer: *"★ Abortar: nada escrito, exit 1, path nombrado"*.
+  `scrub` redacts what it can; when `require_clean` still reports a finding, the run aborts with that
+  finding's path in the message, exit code `1`, and **no trace and no sidecar are written**. No
+  quarantine copy, no partial file, no retry: a personal datum is not repaired by asking again.
+- **S10** — The one encoding gap, and its resolution. The contract has no legal shape for a provider
+  attempt: `model_call` requires `output_ref` (`traces.py:83-95`) and a failed call has no output, while
+  `retry.retry_of` must name a failed `tool_call`'s `call_id` with `attempt = failed + 1`
+  (`traces.py:493-509`). Measured, not assumed. Since S6 forbids a format change, the provider attempt
+  is recorded **with the `tool_call` shape**, `tool: "model"`, exactly as `s3` records a retried tool
+  call; `DESIGN.md` §4.3 says so in one declared sentence, and the tradeoff is reported: a row of the
+  record calls a model call a tool call. Widening the format instead is a `trace_version` decision of
+  its own, with its own commit, and is not this work.
+- **S11** — What must not move: the bundle's sha256, its `31 nodes / 39 relationships`, the rows
+  Q1A/Q1B answer at `decision_id=d1`, Q2 at `document_id=doc-poison`, Q3 exactly `{d3}`, `verify`'s
+  `equal`, and the suite's total. If any of them moves, this work is wrong; the expectation is not.
+- **S12** — The freeze, verbatim (`PLAN.md` §3): code freeze **Thu 10 Dec 18:00 CET**. If T1 and T2 are
+  not green by **Wed 9 Dec 18:00 CET**, the branch is dropped and OW17 stays cut; the outcome is
+  recorded as *closed with gaps*, named, never as a degraded claim of success. The video (OW14) and the
+  submission come first and are not delayed for this route.
+- **S13** — Every current-state claim that becomes false is corrected in the same unit that makes it
+  false: `README.md:138-139` and `README.md:202` ("The live path does not exist in this cycle"),
+  `src/autopsy/report.py:58-65`'s `Unverified` entry "Live path: does not exist in this scope (D2)" and
+  its pin `tests/test_report.py:244`, `PLAN.md` §5 row IV, `PLAN.md` §4 OW17's status, and
+  `AGENTS.md`'s environment table (whose "live path (stretch, M6)" label becomes M7). §8 log entries and
+  "accepted at Mn" blocks are history and are not rewritten.
+- **S14** — Delivery and line endings, verbatim (`AGENTS.md`): "No push, no pull request, no merge".
+  Commits stop on `feat/m7-live-path`. `PLAN.md`, `README.md`, `DESIGN.md`, `AGENTS.md`, the `.py` files
+  and `odd/tasks/` are CRLF on disk; every edit ends with `s.count("\n") == s.count("\r\n")` observed.
+
+- **S15** — Providers, decision taken by the human author, verbatim question and answer: *"Se pueden
+  usar las tres para que quede algún tipo de comparática o incluso fallback?"* → *"Las tres en la tabla
+  y las tres ejercidas"*. So the four rows exist in code, three are exercised in T3, and the `openai`
+  row is exercised by nobody — a judge may exercise it, and it is verified only against its documented
+  base URL. **An automatic fallback chain between providers is refused**: `session.model` is a scalar,
+  so a chain cannot be recorded without a format extension; §V forbids a retry that is not a visible
+  node; and spending three free quotas to hide which provider answered is the opposite of a forensic
+  record. Each trace names its provider and model in `session.model` and in its file name.
+
+## Tasks
+
+| ID | Task | Specs | Route | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | The seam and the caps, offline: `src/autopsy/agent.py` with `next_step(messages, tools)`, a `Backend` protocol, a `ReplayBackend` reference implementation, `Caps` (12 steps / 40 000 tokens), the token ledger, and the failure classifier. Tests drive a fake backend and prove: the step cap stops and records, the token cap is sent as the request `max_tokens` and accounted, a transient failure produces attempt → error → retry → attempt with one decision at the end, a logic failure aborts without a retry, and `import autopsy.__main__` never pulls the transport. | S1, S3, S8 | parent | `feat(live): own the agent loop behind one seam` |
+| T2 | The producer: `src/autopsy/transport.py` (`urllib`, classified failures, the key read from the environment only), the OpenAI-compatible request/response mapping parameterised by the closed provider table (four
+  rows, and one test per row proving the base URL used is the declared one and that the key is read
+  only from the environment), the local tool surface the committed traces already name (`read_document`, plus the retrieval step the loop issues), trace assembly with sidecars, the `tool: "model"` encoding of a provider attempt, the sanitizer gate, atomic write, and `python -m autopsy record --out traces/live/<run>.json`. Tests against a local `http.server` stand-in: sanitizer refusal writes nothing, a missing variable exits 2 naming it, the trace validates with `load_trace`, and `build`/`verify` ignore `traces/live/`. | S2, S4, S5, S6, S7, S9, S10 | parent | `feat(live): produce a trace from a live provider` |
+| T3 | Three real runs — `groq`, `openrouter` and `google` — one per provider, each with its own key exported in that shell only, all three on the same task, so the comparison is three sessions under three models. Each trace is named `traces/live/<provider>-<model>-<utc>.json`, so the file names who answered. Record: the trace path, the sanitizer's verdict, the `grep -riE '(api[_-]?key\|token\|password\|@[a-z0-9.-]+\.)'` result over `traces/live/`, a `build --out /tmp/…` that proves the trace is ingestible without touching the deliverable, and the bundle's sha256 before and after. The comparison is a table of what each model did —
+  stopped at a cap, aborted on a logic failure, or decided — kept here and summarised in `PLAN.md`
+  §8, never inside `README.md`'s reproduction path. The `openai` row is exercised by nobody and is
+  declared that way. | S4, S5, S8, S11, S15 | parent | no commit (evidence only) |
+| T4 | Correct every current-state claim that moved, per S13, and record the run in `PLAN.md` §8 as L21 with the reversal of OW17 argued and its status changed, and §5 row IV narrowed to what was measured. | S13 | parent | `docs(m7): record the live path as an optional producer` |
+
+T1 and T2 are separate units because T2 is useless without T1 and T1 is provable without a key; they
+are dependent, so they are sequential and never parallel. T3 depends on T2 and on the human author's
+environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `policies/`, `corpus/`,
+`store/` or `traces/s1`–`s4`.
+
+## Log
+
+- **L1 (2026-12-03)** — Human author's request, verbatim (excerpt; the full text is the session's first
+  message): *"OBJETIVO DE ESTA SESIÓN: diseñar y, sólo después de que yo apruebe las decisiones,
+  implementar la ruta en vivo como PRODUCTOR OPCIONAL de trazas. Nada más."* and *"La ruta en vivo
+  produce trazas; no cambia el deliverable."* Reading protocol reported `read` with one `not_available`
+  (` .env.example`, denied to agent tools by name) and no conflict; the request reverses a
+  plan-level decision (OW17), not a constitutional rule.
+- **L2 (2026-12-03)** — Measured before designing, not assumed: `next_step` has **zero** occurrences in
+  `src/` and `tests/`, so the seam does not exist and is not merely unimplemented in one backend; the
+  replay half is `build.py` reading committed JSON. There is no tool execution anywhere in `src/`, and
+  `embed_chunks` (`embed.py:69`) fits TF-IDF and SVD per call and discards the fitted models, so no
+  query-side projection exists. Consequence, taken into the design instead of discovered later: the
+  live producer's retrieval uses a declared lexical strategy, not `hybrid:0.7lex+0.3vec`, and says so
+  in the trace's `strategy` field; widening `embed.py` would touch the code the committed store's
+  vectors come from, which S11 forbids.
+- **L3 (2026-12-03)** — The four decisions were put to the human author as one batch of four and
+  answered: OpenAI-compatible chat completions; 12 steps / 40 000 tokens; the trace stays outside git
+  (`traces/live/`, option A); the sanitizer aborts with nothing written. The third question was first
+  answered *"No entiendo la pregunta. Explícamelo mejor, en humano."* and re-asked in plain language —
+  the answer is the one recorded in S6, and the reason it matters is that committing a fifth trace
+  would force a bundle rebuild, which `odd/tasks/m7-reopen.md` L5 measured as a different sha256 for
+  the same rows.
+- **L4 (2026-12-03)** — Why the seam must be built at all, and the cost accepted: the loop is the unit
+  that owns the caps, the failure classification and the recording, and a backend that retried
+  internally would make §V unobservable. `ReplayBackend` exists so the loop is provable with no
+  network and no key; it is not a rewriter of the committed traces and reproduces no bytes.
+- **L5 (2026-12-03)** — The provider decision was reopened by the human author after the first batch,
+  verbatim: *"Antes de nada, podría utilizar yo API Keys de distribuidores gratuitos (Openrouter, Groq,
+  etc. habría que mirar cuáles son las mejores opciones) pero dejarlo previsto para poder usar API Keys
+  de OpenAI para los jueces? … La idea es que a mí no me cueste dinero."* The answer given: the wire
+  format does not change (all three speak OpenAI chat completions), a **closed table** replaces the
+  single endpoint, and a judge's key is never a prerequisite — §2 IV — only an optional route nobody
+  has to take. Asked how to use the three, the answer was *"Las tres en la tabla y las tres
+  ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
+  same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
+  invisible retry, and three free quotas spent to hide which provider answered.
+- **L6 (2026-12-03)** — Free tiers are third-party processors of the input text. The corpus is
+  synthetic (`corpus/refunds.md`, `corpus/shipping-faq.md`), so no personal datum leaves the machine and
+  §VI is not at risk; that a free tier may retain inputs is declared next to the optional route in
+  `README.md`, not hidden. Keys live in the environment of the run that uses them: one shell per
+  provider, never a file, never a log line, never an error message.
