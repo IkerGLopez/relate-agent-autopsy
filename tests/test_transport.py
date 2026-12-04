@@ -81,6 +81,7 @@ class Recorder:
     status: int = 200
     body: bytes = b"{}"
     content_type: str = "application/json"
+    headers: dict[str, str] = field(default_factory=dict)
     delay: float = 0.0
     truncated: bool = False
     requests: list[dict[str, Any]] = field(default_factory=list)
@@ -112,6 +113,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(recorder.status)
             self.send_header("Content-Type", recorder.content_type)
             self.send_header("Content-Length", str(len(recorder.body)))
+            for name, value in recorder.headers.items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(recorder.body)
         except OSError:
@@ -154,10 +157,13 @@ def stand_in() -> Iterator[Any]:
         payload: Any = REPLY,
         delay: float = 0.0,
         truncated: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> tuple[Recorder, str]:
         if body is None:
             body = json.dumps(payload).encode("utf-8")
-        recorder = Recorder(status=status, body=body, delay=delay, truncated=truncated)
+        recorder = Recorder(
+            status=status, body=body, delay=delay, truncated=truncated, headers=headers or {}
+        )
         server = _Server(("127.0.0.1", 0), _Handler)
         server.recorder = recorder
         thread = threading.Thread(
@@ -414,6 +420,62 @@ def test_http_429_is_a_transient_rate_limit(stand_in: Any) -> None:
 
     assert raised.value.kind == "rate_limit"
     assert "429" in str(raised.value)
+
+
+def test_a_429_names_the_delay_the_provider_asked_for(stand_in: Any) -> None:
+    """S25, `R4-retry-after-discarded`: the header reaches the delay the loop really waits.
+
+    A provider that answers 429 with ``Retry-After`` is saying when to come back. A transport that
+    drops it leaves the loop to wait its own declared second against a server that asked for seven:
+    the retry is spent to be refused again, which is the opposite of what §V asks backoff for.
+    """
+    _, base_url = stand_in(
+        status=429,
+        payload={"error": {"message": "slow down"}},
+        headers={"Retry-After": "7"},
+    )
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.retry_after_ms == 7000
+
+
+def test_an_http_date_retry_after_is_a_delay_and_a_past_one_is_no_wait(stand_in: Any) -> None:
+    """RFC 9110 allows an HTTP-date; one already past means come back now, not never.
+
+    A date in the past is a delay of zero — the provider has stopped asking for room — and it is not
+    the same outcome as a header this wire cannot read, which is ``None`` and leaves the declared
+    pattern in charge (S25).
+    """
+    _, base_url = stand_in(
+        status=429,
+        payload={"error": {"message": "slow down"}},
+        headers={"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"},
+    )
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.retry_after_ms == 0
+
+
+def test_an_unreadable_retry_after_is_not_a_delay(stand_in: Any) -> None:
+    """S25: a header that cannot be read is ignored, and the declared backoff applies.
+
+    Guessing a number from ``soon`` would record a delay nobody stated. ``None`` is the honest
+    answer, and it is distinguishable from the zero a past date means.
+    """
+    _, base_url = stand_in(
+        status=429,
+        payload={"error": {"message": "slow down"}},
+        headers={"Retry-After": "soon"},
+    )
+
+    with pytest.raises(TransientFailure) as raised:
+        post(base_url)
+
+    assert raised.value.retry_after_ms is None
 
 
 @pytest.mark.parametrize("status", [500, 502, 503])

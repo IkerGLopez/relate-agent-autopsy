@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -413,7 +414,19 @@ def test_unencodable_arguments_end_the_run_as_a_malformed_step() -> None:
     )
 
     assert result.stop_reason == "logic_failure"
-    assert [step.step_type for step in result.steps] == ["model_call", "error"]
+    # S21: the call that asked for the unencodable arguments is *recorded* as the failed call it
+    # is, so the abort names a row the record carries. Without it, `error.of` pointed at a call no
+    # step held and the trace was unassemblable: an abort §V requires could not be written down.
+    assert [step.step_type for step in result.steps] == ["model_call", "tool_call", "error"]
+    failed = result.steps[1]
+    assert failed.ref == "c-unencodable"
+    assert failed.fields["call_id"] == "c-unencodable"
+    assert failed.fields["tool"] == "read_document"
+    assert failed.fields["status"] == "error"
+    assert failed.fields["error_kind"] == "malformed_step"
+    # No `arguments`: they have no legal rendering, and a stand-in would be the filled-in partial
+    # result §V forbids. The trace allows `args` to be absent exactly on a failed call.
+    assert "arguments" not in failed.fields
     error = result.steps[-1]
     assert error.fields["of"] == "c-unencodable"
     assert error.fields["error_kind"] == "malformed_step"
@@ -421,6 +434,51 @@ def test_unencodable_arguments_end_the_run_as_a_malformed_step() -> None:
     # The abort is the end of the run: nothing ran, and the backend was not asked to answer again.
     assert executed == []
     assert len(backend.asked) == 1
+
+
+def test_every_recorded_step_says_when_it_happened() -> None:
+    """S22: `at` is where the step happened, and the loop is the only stage that knows.
+
+    A trace requires `at` on every step and refuses a step earlier than its predecessor, so a
+    producer that stamped one instant for a whole run would claim a minute of work happened at one
+    moment. The loop stamps each step as it appends it, and the stamps are non-decreasing because
+    time is.
+    """
+    backend = Scripted(answered(usage=5, tools=a_tool_call(1)), transient(), answered(usage=5))
+
+    result = run(
+        backend,
+        Caps(max_steps=8, max_tokens=1000, max_retries=1),
+        execute_tool=no_op,
+        sleep=lambda seconds: None,
+    )
+
+    stamps = [step.at for step in result.steps]
+    assert len(stamps) == len(result.steps) and stamps
+    parsed = [datetime.fromisoformat(stamp) for stamp in stamps]
+    assert parsed == sorted(parsed)
+
+
+def test_a_rate_limit_delay_reaches_the_backoff() -> None:
+    """S25: a 429's ``Retry-After`` is the delay the provider asked for, not the declared one.
+
+    §V requires the backoff to be a delay that really elapsed and really happened. When the provider
+    states the delay, the declared pattern is the wrong number: a run that waits 1 s against a
+    server that asked for 7 is a retry spent to be refused again.
+    """
+    waited: list[float] = []
+    backend = Scripted(TransientFailure("rate_limit", "429", retry_after_ms=7000), answered(usage=5))
+
+    result = run(
+        backend,
+        Caps(max_steps=8, max_tokens=1000, max_retries=1, backoff_ms=(1000,)),
+        execute_tool=no_op,
+        sleep=waited.append,
+    )
+
+    retry = next(step for step in result.steps if step.step_type == "retry")
+    assert retry.fields["backoff_ms"] == 7000
+    assert waited == [7.0]
 
 
 def test_a_backend_cannot_mutate_the_tool_surface_of_a_later_turn() -> None:

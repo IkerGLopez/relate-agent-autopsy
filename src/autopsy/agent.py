@@ -51,6 +51,7 @@ import copy
 import json
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol, Sequence
 
 from autopsy.traces import ERROR_KINDS, ERROR_MESSAGE_LIMIT, LOGIC_ERROR_KINDS, TRANSIENT_ERROR_KINDS
@@ -81,6 +82,16 @@ STOP_REASONS = frozenset(
 
 #: The default backoff pattern, in milliseconds. Two retries, the same shape `s3` records.
 DEFAULT_BACKOFF_MS = (1000, 4000)
+
+
+def _instant() -> str:
+    """The moment a step is appended, in the UTC ISO-8601 shape a trace requires (S22).
+
+    The loop is the only stage that knows when a step happened: the steps are only dicts by the
+    time assembly sees them, so a timestamp it could add would be the assembly\'s clock wearing the
+    step\'s name. Seconds are enough because `traces.py` only requires non-decreasing instants.
+    """
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 @dataclass(frozen=True)
@@ -149,12 +160,15 @@ class Step:
     """One recorded step, identified locally so a later step can name it.
 
     ``fields`` carries the step's own vocabulary; ``ref`` is what ``of``, ``retry_of`` and ``call_id``
-    point at until the document assigns the real ``step_id``.
+    point at until the document assigns the real ``step_id``. ``at`` is when the step was recorded,
+    stamped by the loop at creation because nothing downstream can recover a time it never saw
+    (S22); it is empty only for a step a caller builds by hand, and assembly says what it does then.
     """
 
     ref: str
     step_type: str
     fields: Mapping[str, object]
+    at: str = ""
 
 
 @dataclass(frozen=True)
@@ -193,14 +207,23 @@ class BackendFailure(Exception):
 
 
 class TransientFailure(BackendFailure):
-    """Network, rate limit, provider timeout: retryable, and every attempt is a visible node."""
+    """Network, rate limit, provider timeout: retryable, and every attempt is a visible node.
 
-    def __init__(self, kind: str, message: str) -> None:
+    ``retry_after_ms`` is the delay the provider itself named, when it named one — a 429\'s
+    ``Retry-After`` is the provider saying when to come back, so the loop waits that long instead of
+    the declared pattern (S25). It is ``None`` when nothing was said, a value the provider made up is
+    never invented here, and the declared backoff is used instead.
+    """
+
+    def __init__(self, kind: str, message: str, retry_after_ms: int | None = None) -> None:
         if kind not in TRANSIENT_ERROR_KINDS:
             raise ValueError(
                 f"{kind!r} is not a transient failure kind; "
                 f"expected one of {sorted(TRANSIENT_ERROR_KINDS)}"
             )
+        if retry_after_ms is not None and retry_after_ms < 0:
+            raise ValueError(f"retry_after_ms cannot be negative, got {retry_after_ms}")
+        self.retry_after_ms = retry_after_ms
         super().__init__(kind, message)
 
 
@@ -225,6 +248,7 @@ class _UnencodableArguments(LogicFailure):
 
     def __init__(self, call_id: str, tool: str, reason: str) -> None:
         self.call_id = call_id
+        self.tool = tool
         super().__init__(
             "malformed_step",
             f"tool call {call_id} ({tool}) has arguments the wire cannot encode: {reason}",
@@ -302,7 +326,14 @@ def run(
                 if attempt > caps.max_retries:
                     return RunResult(tuple(steps), STOP_TRANSIENT_FAILURE_EXHAUSTED, consumed)
                 retried = f"model-{turn}a{attempt + 1}"
-                delay_ms = caps.backoff_for(attempt)
+                # S25: the provider's own `Retry-After` is the delay it asked for, so it wins over
+                # the declared pattern; a number this loop made up under a 429 spends the retry to
+                # be refused again. `None` means nothing was said, and the pattern applies.
+                delay_ms = (
+                    failure.retry_after_ms
+                    if failure.retry_after_ms is not None
+                    else caps.backoff_for(attempt)
+                )
                 # A retry announces a call that has not been made yet, so it is recorded only when
                 # the attempt it names has room too. Recording it at the edge of the cap would leave
                 # the record naming a call no step ever carries: the invented retry §V forbids.
@@ -311,6 +342,7 @@ def run(
                 retry_step = Step(
                     ref=f"{call_id}-retry",
                     step_type="retry",
+                    at=_instant(),
                     fields={
                         "retry_of": call_id,
                         "call_id": retried,
@@ -346,7 +378,9 @@ def run(
                 # §V: the record says what happened. A provider that overshot is a fact about the
                 # run, so it is written down before the cap stops the loop instead of rounded away.
                 fields["x_budget_exceeded"] = True
-            if not _record(steps, caps, Step(ref=call_id, step_type="model_call", fields=fields)):
+            if not _record(
+                steps, caps, Step(ref=call_id, step_type="model_call", fields=fields, at=_instant())
+            ):
                 return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             if overrun:
                 return RunResult(tuple(steps), STOP_MAX_TOKENS, consumed)
@@ -362,6 +396,11 @@ def run(
         try:
             assistant = _assistant_message(reply)
         except _UnencodableArguments as failure:
+            # S21: the call the model asked for is a call the model made, so it is recorded as the
+            # failed call it is before the `error` step that restates it. Without the row, `error.of`
+            # named a call no step carried and no assembly could write the abort §V requires.
+            if not _record(steps, caps, _uncarriable_step(failure)):
+                return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             if not _record(steps, caps, _error_step(failure.call_id, failure)):
                 return RunResult(tuple(steps), STOP_MAX_STEPS, consumed)
             return RunResult(tuple(steps), STOP_LOGIC_FAILURE, consumed)
@@ -385,6 +424,7 @@ def run(
             tool_step = Step(
                 ref=request.call_id,
                 step_type="tool_call",
+                at=_instant(),
                 fields={
                     "call_id": request.call_id,
                     "tool": request.tool,
@@ -461,6 +501,7 @@ def _failed_tool_step(request: ToolRequest, failure: BackendFailure) -> Step:
     return Step(
         ref=request.call_id,
         step_type="tool_call",
+        at=_instant(),
         fields={
             "call_id": request.call_id,
             "tool": request.tool,
@@ -473,10 +514,34 @@ def _failed_tool_step(request: ToolRequest, failure: BackendFailure) -> Step:
     )
 
 
+def _uncarriable_step(failure: _UnencodableArguments) -> Step:
+    """The call whose arguments JSON cannot encode, as the failed call it is (S21).
+
+    It carries no ``arguments`` field at all: the values have no legal rendering, so any stand-in
+    would be the filled-in partial result §V forbids, and the trace allows ``args`` to be absent
+    exactly on a failed call. The error message already names the call, so a reader is not left
+    guessing which row the abort belongs to.
+    """
+    return Step(
+        ref=failure.call_id,
+        step_type="tool_call",
+        at=_instant(),
+        fields={
+            "call_id": failure.call_id,
+            "tool": failure.tool,
+            "attempt": 1,
+            "status": "error",
+            "error_kind": failure.kind,
+            "error_message": failure.message[:ERROR_MESSAGE_LIMIT],
+        },
+    )
+
+
 def _attempt_step(call_id: str, turn: int, attempt: int, failure: BackendFailure) -> Step:
     return Step(
         ref=call_id,
         step_type="model_call",
+        at=_instant(),
         fields={
             "call_id": call_id,
             "turn": turn,
@@ -492,6 +557,7 @@ def _error_step(call_id: str, failure: BackendFailure) -> Step:
     return Step(
         ref=f"{call_id}-error",
         step_type="error",
+        at=_instant(),
         fields={
             "of": call_id,
             "error_kind": failure.kind,

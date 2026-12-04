@@ -38,6 +38,8 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from types import MappingProxyType
 from typing import Any, NoReturn
 
@@ -258,7 +260,12 @@ def _raise_for_status(error: urllib.error.HTTPError, key: str) -> NoReturn:
     message = _redacted(f"{detail}: {reason}" if reason else detail, key)
 
     if status == 429:
-        raise TransientFailure("rate_limit", message) from None
+        # S25: a 429's `Retry-After` is the provider saying when to come back, so it travels with
+        # the failure instead of being dropped on the floor here and replaced by the loop's own
+        # pattern. `None` when the header states no delay this wire can read.
+        raise TransientFailure(
+            "rate_limit", message, retry_after_ms=_retry_after_ms(error.headers)
+        ) from None
     if 500 <= status < 600:
         raise TransientFailure("provider_error", message) from None
     if status in CONFIG_STATUSES:
@@ -284,6 +291,29 @@ def _raise_for_status(error: urllib.error.HTTPError, key: str) -> NoReturn:
     # which §V may retry, because a request that never produced a readable answer is not a statement
     # the loop has to accept.
     raise TransientFailure("provider_error", message) from None
+
+
+def _retry_after_ms(headers: Mapping[str, str] | None) -> int | None:
+    """The delay a ``Retry-After`` header states, in milliseconds, or ``None`` when it states none.
+
+    RFC 9110 §10.2.3 allows delta-seconds or an HTTP-date. A date already past is **zero** — the
+    provider has stopped asking for room, which is different from a header this wire cannot read —
+    and anything else (a word, a malformed date, a negative count) is not a delay the record can
+    justify: it is ignored and the declared backoff stands (S25).
+    """
+    raw = headers.get("Retry-After") if headers else None
+    if raw is None:
+        return None
+    text = raw.strip()
+    if text.isdigit():
+        return int(text) * 1000
+    try:
+        moment = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return max(0, int((moment - datetime.now(timezone.utc)).total_seconds() * 1000))
 
 
 def _provider_message(error: urllib.error.HTTPError) -> str:
