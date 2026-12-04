@@ -93,7 +93,12 @@ def test_the_token_cap_is_sent_as_the_remaining_budget() -> None:
 def test_a_transient_failure_records_the_attempt_its_error_and_the_retry() -> None:
     backend = Scripted(transient(), answered(usage=10))
 
-    result = run(backend, Caps(max_steps=5, max_tokens=1000), execute_tool=no_op)
+    result = run(
+        backend,
+        Caps(max_steps=5, max_tokens=1000),
+        execute_tool=no_op,
+        sleep=lambda seconds: None,
+    )
 
     assert [step.step_type for step in result.steps] == ["model_call", "error", "retry", "model_call"]
     attempt, error, retry, _second = result.steps
@@ -119,7 +124,12 @@ def test_a_logic_failure_aborts_without_a_retry() -> None:
 def test_the_retry_budget_is_bounded() -> None:
     backend = Scripted(*[transient() for _ in range(10)])
 
-    result = run(backend, Caps(max_steps=9, max_tokens=1000, max_retries=2), execute_tool=no_op)
+    result = run(
+        backend,
+        Caps(max_steps=9, max_tokens=1000, max_retries=2),
+        execute_tool=no_op,
+        sleep=lambda seconds: None,
+    )
 
     assert len(backend.asked) == 3
     assert result.stop_reason == "transient_failure_exhausted"
@@ -163,6 +173,63 @@ def test_a_tool_that_cannot_run_aborts_and_is_recorded() -> None:
     assert call.fields["error_message"] == "there is no tool named read_document"
     assert error.step_type == "error"
     assert error.fields["of"] == call.ref
+
+
+def test_a_retry_step_is_only_recorded_when_the_retry_can_run() -> None:
+    """§V: a retry the record announces must be a call the run can still make.
+
+    The storm's cap of three lands on the retry itself, so recording it would leave the record
+    naming ``model-1a2`` while no step ever carries that call.
+    """
+    backend = Scripted(*[transient() for _ in range(10)])
+
+    result = run(
+        backend,
+        Caps(max_steps=3, max_tokens=1000, max_retries=5),
+        execute_tool=no_op,
+        sleep=lambda seconds: None,
+    )
+
+    assert result.stop_reason == "max_steps"
+    assert len(result.steps) <= 3
+    invented = [
+        step.fields["call_id"]
+        for index, step in enumerate(result.steps)
+        if step.step_type == "retry"
+        and step.fields["call_id"]
+        not in {later.ref for later in result.steps[index + 1 :] if later.step_type == "model_call"}
+    ]
+    assert invented == []
+
+
+def test_the_backoff_is_waited_before_the_retry() -> None:
+    """§V: retries happen *with backoff*, so the recorded delay is a delay that elapsed."""
+    events: list[str] = []
+    waits: list[float] = []
+
+    class OnceTransient:
+        """One transient answer, then a decision; every call is stamped in ``events``."""
+
+        def __init__(self) -> None:
+            self._answers: list[Reply | Exception] = [transient(), answered(usage=10)]
+
+        def next_step(self, turn: Any) -> Reply:
+            events.append("call")
+            answer = self._answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    result = run(
+        OnceTransient(),
+        Caps(max_steps=5, max_tokens=1000),
+        execute_tool=no_op,
+        sleep=lambda seconds: (waits.append(seconds), events.append("sleep")),
+    )
+
+    assert waits == [1.0]
+    assert events == ["call", "sleep", "call"]
+    assert result.stop_reason == "finished"
 
 
 def test_a_reported_overrun_stops_the_run_and_is_recorded() -> None:

@@ -18,7 +18,12 @@ Three things this module deliberately does not do:
   cannot end with a fifteen-row trace. That holds inside the retry loop too, because every append
   goes through :func:`_record`: an attempt, its error and its retry are three steps of the *same*
   budget, so a storm of transient failures stops at the cap instead of counting past it, and a
-  refused step ends the run before another backend call is made.
+  refused step ends the run before another backend call is made. The retry step is stricter than a
+  plain append, because it announces a call that has not been made yet: it is recorded only when the
+  attempt it names has room too, so a returned :class:`RunResult` never carries a ``retry`` whose
+  ``call_id`` no later ``model_call`` holds. And the delay a retry announces is a delay that
+  *elapses*: the loop waits on the injected ``sleep`` between recording the retry and making the
+  call, so ``backoff_ms`` describes what happened instead of a number nobody waited.
 
 A tool that cannot run is a failure like any other and never an exception escaping :func:`run`. It is
 recorded twice — the failed ``tool_call`` with ``status`` ``error``, then the ``error`` step naming
@@ -30,6 +35,7 @@ programming error, and swallowing it would hide a defect behind a clean-looking 
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Sequence
 
@@ -168,12 +174,17 @@ def run(
     caps: Caps,
     *,
     execute_tool: Callable[[ToolRequest], str],
+    sleep: Callable[[float], None] = time.sleep,
 ) -> RunResult:
     """Drive the loop until it decides, hits a cap, or a failure ends it.
 
     ``execute_tool`` runs a tool the model asked for and returns a short summary. It is a parameter
     rather than an import so the loop stays testable with a stand-in, and so the tool surface is a
     decision of the assembly unit rather than a hidden default.
+
+    ``sleep`` takes the seconds a recorded backoff asks for. It is a parameter for the same reason
+    ``execute_tool`` is: the record claims a delay, so a test has to be able to observe that delay
+    without spending it, while a real run really does wait on it.
     """
     steps: list[Step] = []
     consumed = 0
@@ -206,6 +217,12 @@ def run(
                 if attempt > caps.max_retries:
                     return RunResult(tuple(steps), "transient_failure_exhausted", consumed)
                 retried = f"model-{turn}a{attempt + 1}"
+                delay_ms = caps.backoff_for(attempt)
+                # A retry announces a call that has not been made yet, so it is recorded only when
+                # the attempt it names has room too. Recording it at the edge of the cap would leave
+                # the record naming a call no step ever carries: the invented retry §V forbids.
+                if len(steps) + 2 > caps.max_steps:
+                    return RunResult(tuple(steps), "max_steps", consumed)
                 retry_step = Step(
                     ref=f"{call_id}-retry",
                     step_type="retry",
@@ -213,11 +230,14 @@ def run(
                         "retry_of": call_id,
                         "call_id": retried,
                         "attempt": attempt + 1,
-                        "backoff_ms": caps.backoff_for(attempt),
+                        "backoff_ms": delay_ms,
                     },
                 )
                 if not _record(steps, caps, retry_step):
                     return RunResult(tuple(steps), "max_steps", consumed)
+                # The delay is waited, not merely written down: a retry that hits the provider that
+                # just rate-limited us within milliseconds is not the backoff §V asks for.
+                sleep(delay_ms / 1000)
                 attempt += 1
                 continue
             except LogicFailure as failure:
