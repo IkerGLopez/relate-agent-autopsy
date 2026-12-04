@@ -120,6 +120,13 @@ is supposed to build on, so they become specs and the seam is corrected before a
   transport, the closed provider table and the configuration errors; **T2c** the tool surface, the trace
   assembly, the sanitizer gate, the atomic write and the `record` command. `R3-t1-row-missing-import-proof`
   is closed by T2b, whose row already carries the import-isolation test.
+- **S19** — T2c splits again, because its two halves have different owners and different risks:
+  **T2c** is the ten advisories the T2b pass carried where they live, in `agent.py` and `transport.py`;
+  **T2d** is the producer proper — the tool surface, the trace assembly with sidecars, the
+  `tool: "model"` encoding, the sanitizer gate, the atomic write, the `record` command and the
+  `traces/live/` ignore. One of T2c's items is a defect four lenses named: arguments JSON cannot encode
+  escape `run()` with no step and no stop reason. `R4-retry-after-discarded` moves to T2d because it
+  touches the message the transport builds for a 429 and the loop's backoff together.
 
 ## Tasks
 
