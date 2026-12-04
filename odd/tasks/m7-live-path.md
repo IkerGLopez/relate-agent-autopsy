@@ -111,7 +111,10 @@ is supposed to build on, so they become specs and the seam is corrected before a
   `R4-seam-drops-messages` and `R2-003`.
 - **S17** — A stop reason is one of the declared set and never a bare literal, and a reason says what
   actually happened: a tool failure that is never retried is not reported as an exhausted retry budget.
-  This retires advisories `R2-001`, `R2-002`, `R3-stop-reasons-unused` and `R4-tool-stop-reason`.
+  It retires `R2-001`, `R2-002`, `R3-stop-reasons-unused` and `R4-tool-stop-reason` **of the T1 pass**.
+  The T2a pass then raised its own `R2-002` (a dead local in a test) and left the bare stop-reason
+  literals in place, so turning them into its constants belongs to T2c — advisory `R2-001` of the T2b
+  pass caught this document claiming T2a had already done it.
 - **S18** — T2 is three units, each its own commit, because one of them is a correction to reviewed
   code and the other two are new surface: **T2a** the seam of S16 and the reasons of S17; **T2b** the
   transport, the closed provider table and the configuration errors; **T2c** the tool surface, the trace
@@ -174,6 +177,24 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L10 (2026-12-03)** — T2b landed as `c4d75e5` and its review `review-da3d54265e58a309` closed
+  **approved** with the authority burned. One CRITICAL: `http.client.HTTPException` inherits from
+  neither `OSError` nor `URLError`, so a truncated chunked body or a garbage status line escaped
+  `call_model` and killed the run with no step and no stop reason — the one outcome the module's own
+  docstring promises cannot happen. Two non-blocking findings named defects on the same lines and were
+  closed by the same correction (`7075ceb`), because leaving them would have been indefensible: HTTP 408
+  and 425 are retryable and were classified as logic failures, and provider-controlled error text reached
+  `error_message` unredacted, so an endpoint reflecting the bearer would have written the credential into
+  a trace (§2 VI). Those three are closed by `7075ceb`; ten remain and are carried to T2c:
+  `R1-assistant-serialize-escape`, `R2-003`, `R3-serialize-escape` and `R4-serialize-escape-kept-open` are
+  one defect named four times from three lenses — the `json.dumps` in `_assistant_message` runs outside
+  any failure handling, so an argument JSON cannot encode escapes `run()` with no step and no stop
+  reason; `R3-tools-surface-shared` (the tool surface crosses the seam by reference while the messages
+  are copied); `R3-wire-shape-unproved` (the assistant entry's function name and JSON-encoded arguments
+  are still unasserted); `R4-per-read-timeout-only` (the `urlopen` timeout is per socket operation, not
+  an end-to-end bound, and the message claims otherwise); `R4-retry-after-discarded` (a 429's
+  `Retry-After` never reaches the loop's backoff); and `R2-002` (`LIVE_VARIABLES` is declared and never
+  used).
 - **L9 (2026-12-03)** — T2a landed as `14bb389` (the seam of S16 and the reasons of S17) and its review
   `review-634c1537a903f576` closed **approved** with the authority burned, in one runner call: 250 lines,
   4 lenses, 4 reviewer runs plus one validator. Six advisories from the previous pass are retired by it.
