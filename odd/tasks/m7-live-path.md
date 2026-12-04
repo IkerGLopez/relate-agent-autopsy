@@ -154,6 +154,37 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L8 (2026-12-03)** — The T1 unit went through native review twice and both passes found real defects.
+  Lineage `review-ba4a3101b6435387` (4 lenses, tier medium, 582 lines) accepted the unit for review and
+  its refuter returned three CRITICAL findings: the step cap was not enforced inside the retry loop (a
+  cap of 12 could end with 19 rows and a cap of 1 with 8), and a tool failure escaped `run()` with no
+  step and no stop reason. Both were mine and both are the failure §V exists to prevent, so they were
+  corrected test-first in `2d77870`. The targeted-validator slot that follows a correction then could
+  not be submitted at all: the relay rejected the provider's own binding three times as
+  `capture-binding-rejected / collectBinding is missing or stale`, with a reconstructed object, with the
+  exact string, and with its newlines escaped. That slot is a relay defect, not a provider one; nothing
+  was invented to get past it and no verdict was authored by the agent.
+  The human author then chose a **fresh review of the corrected tree**
+  (`review-cba59765e7ee508d`, 693 lines, 4 lenses), which the entry rule permits because it is a new
+  target, not ambient recovery. Its refuter found three more, all introduced by the first correction:
+  the retry step was recorded before the call it announces (an invented retry, reachable with the
+  production caps), and `backoff_ms` was written into the record while nothing ever waited. Corrected in
+  `8420700` with the retry recorded only when the retry and its attempt fit the cap, and with an
+  injectable `sleep` that really waits. Resumed with the native runner (`gentle_review_run` by
+  `lineageId`, which drives the validator slot without any hand-made binding): **approved**, and the
+  acknowledgement burned the authority. `uv run pytest -q` 243 passed, exit 0.
+  Eight non-blocking advisories came out of that pass and are carried into T2 rather than fixed here.
+  Two of them change T2's design and are binding: **R4-seam-drops-messages** — the `Backend` protocol
+  receives only a `Turn`, so tool results never cross the seam and a live backend cannot answer the
+  model's request; §3 names the seam `next_step(messages, tools)` and the correction belongs to the unit
+  that first needs it, with its own tests. **R2-003** — `Reply.text` is never recorded, so trace assembly
+  cannot recover what the model said. The rest are named in the review receipt: `R2-001` and
+  `R3-stop-reasons-unused` (the declared `STOP_REASONS` set is never used to validate anything),
+  `R2-002` and `R4-tool-stop-reason` (a tool's transient failure reports an exhausted retry budget that
+  never ran), `R3-storm-test-underasserts` (the storm test does not check that each retry names a call
+  that really happened), and `R3-t1-row-missing-import-proof` — that last one is a bookkeeping defect of
+  this document: T1's row promised an import-isolation test and none was written, and L7 did not record
+  the omission. It is closed by T2, whose row already carries that test.
 - **L7 (2026-12-03)** — T1 landed as `c073643` and **deviates from its own row**: the row asked for a
   `ReplayBackend` reference implementation, and none was written. The seam is proven by the `Backend`
   protocol plus a scripted backend in the tests, which exercises the loop against the failure shapes
