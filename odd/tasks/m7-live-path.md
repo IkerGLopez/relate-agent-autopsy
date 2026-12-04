@@ -174,6 +174,20 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L9 (2026-12-03)** — T2a landed as `14bb389` (the seam of S16 and the reasons of S17) and its review
+  `review-634c1537a903f576` closed **approved** with the authority burned, in one runner call: 250 lines,
+  4 lenses, 4 reviewer runs plus one validator. Six advisories from the previous pass are retired by it.
+  Eight new advisories arrived and are carried into T2b/T2c rather than fixed here. Two of them matter
+  for the live run: **`R4-request-growth`** — every attempt now carries the whole accumulated
+  conversation, the history grows with no truncation tied to any budget, and a context-window overflow
+  would reach the loop as a transient failure, burning the retry budget on a deterministic size
+  failure; **`R3-serialize-escape`** and **`R4-seam-json-serialization`** — `_assistant_message`
+  serializes tool arguments outside the failure handling, so a value JSON cannot encode escapes `run()`
+  with no step and no stop reason. The rest are named in the receipt: `R2-002` (stop reasons are still
+  literals, the closed set only validates at runtime), `R2-003` (a dead local in the test),
+  `R3-seed-persistence-unproved` (no test proves the seed conversation survives past the first turn),
+  `R3-wire-shape-unproved` (the assistant entry's function name and JSON-encoded arguments are not
+  asserted) and `R2-001`, the contradiction in this document that the previous line records.
 - **L8 (2026-12-03)** — The T1 unit went through native review twice and both passes found real defects.
   Lineage `review-ba4a3101b6435387` (4 lenses, tier medium, 582 lines) accepted the unit for review and
   its refuter returned three CRITICAL findings: the step cap was not enforced inside the retry loop (a
@@ -204,7 +218,8 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   never ran), `R3-storm-test-underasserts` (the storm test does not check that each retry names a call
   that really happened), and `R3-t1-row-missing-import-proof` — that last one is a bookkeeping defect of
   this document: T1's row promised an import-isolation test and none was written, and L7 did not record
-  the omission. It is closed by T2, whose row already carries that test.
+  the omission. It is closed by T2b, which carries that test (advisory `R2-001` of the T2a pass caught this
+  document contradicting its own amendment about which unit owns it).
 - **L7 (2026-12-03)** — T1 landed as `c073643` and **deviates from its own row**: the row asked for a
   `ReplayBackend` reference implementation, and none was written. The seam is proven by the `Backend`
   protocol plus a scripted backend in the tests, which exercises the loop against the failure shapes
