@@ -98,6 +98,26 @@ This document is the specification a worker reads; it quotes rather than restate
   node; and spending three free quotas to hide which provider answered is the opposite of a forensic
   record. Each trace names its provider and model in `session.model` and in its file name.
 
+## Amendment (2026-12-03) — three specs from the review, and T2 split in three
+
+The review of T1 left eight non-blocking advisories (`L8`). Two of them are binding for a seam that T2
+is supposed to build on, so they become specs and the seam is corrected before anything else uses it.
+
+- **S16** — The seam carries what `CONSTITUTION.md` §3 names: `next_step(messages, tools)`. A backend
+  receives the conversation so far and the tool surface available to the model, so tool results reach
+  the model and a live backend needs no side channel; the model's own text is carried back on the
+  recorded `model_call` step instead of being dropped, because trace assembly cannot recover what it
+  never received (§4 requires `output_ref` for exactly that text). This retires advisories
+  `R4-seam-drops-messages` and `R2-003`.
+- **S17** — A stop reason is one of the declared set and never a bare literal, and a reason says what
+  actually happened: a tool failure that is never retried is not reported as an exhausted retry budget.
+  This retires advisories `R2-001`, `R2-002`, `R3-stop-reasons-unused` and `R4-tool-stop-reason`.
+- **S18** — T2 is three units, each its own commit, because one of them is a correction to reviewed
+  code and the other two are new surface: **T2a** the seam of S16 and the reasons of S17; **T2b** the
+  transport, the closed provider table and the configuration errors; **T2c** the tool surface, the trace
+  assembly, the sanitizer gate, the atomic write and the `record` command. `R3-t1-row-missing-import-proof`
+  is closed by T2b, whose row already carries the import-isolation test.
+
 ## Tasks
 
 | ID | Task | Specs | Route | Commit |
