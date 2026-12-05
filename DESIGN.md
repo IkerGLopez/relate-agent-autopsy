@@ -784,6 +784,14 @@ is `s3` and the abort half is `s4` (`tests/test_invariants.py`).
 A step type outside this table is a validation error, not an ignored step: a trace cannot smuggle
 an unmodelled step into the store.
 
+One declared tradeoff, taken when a live producer first had to write an attempt down: the contract
+has no step type for *a provider call*, because `model_call` requires `output_ref` and a failed
+call has no output, while `retry` must name a failed `tool_call`. So each provider attempt is
+recorded as a `tool_call` with `tool: "model"` — a row of the record calls a model call a tool
+call — and a turn that answered adds its `model_call` observable on top. That is the only shape
+§4.4's retry rule can reference; widening the format instead is a `trace_version` decision of its
+own, with its own commit, and is not taken here.
+
 ### 4.4 Retry and error representation
 
 - The retry is **its own step** in the trace and **its own node** in the store. It never mutates the

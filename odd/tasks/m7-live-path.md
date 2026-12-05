@@ -195,7 +195,7 @@ nothing.
 | T2 | The producer: `src/autopsy/transport.py` (`urllib`, classified failures, the key read from the environment only), the OpenAI-compatible request/response mapping parameterised by the closed provider table (four
   rows, and one test per row proving the base URL used is the declared one and that the key is read
   only from the environment), the local tool surface the committed traces already name (`read_document`, plus the retrieval step the loop issues), trace assembly with sidecars, the `tool: "model"` encoding of a provider attempt, the sanitizer gate, atomic write, and `python -m autopsy record --out traces/live/<run>.json`. Tests against a local `http.server` stand-in: sanitizer refusal writes nothing, a missing variable exits 2 naming it, the trace validates with `load_trace`, and `build`/`verify` ignore `traces/live/`. | S2, S4, S5, S6, S7, S9, S10 | parent | `feat(live): produce a trace from a live provider` |
-| T2d | The producer proper, per S19: the local tool surface the committed traces already name (`read_document`), the declared lexical retrieval it issues, trace assembly with sidecars and the `tool: "model"` encoding of every provider attempt, the malformed call the abort must be able to name, the sanitizer gate with nothing written on refusal, the atomic write, `python -m autopsy record --out traces/live/<run>.json`, the `traces/live/` ignore, and the 429's `Retry-After` carried to the backoff. Tests prove: an unencodable reply assembles into a trace whose abort names a recorded call, a failed-then-retried model attempt assembles into `tool_call`/`error`/`retry`/`tool_call` that `load_trace` accepts, a finished run's trace validates with its model text in the sidecar `output_ref` names, `build`/`verify` ignore `traces/live/`, a sanitizer finding writes neither file and exits 1, a missing live variable exits 2 naming every offender, and `record` end to end against a local `http.server` stand-in produces a trace `load_trace` accepts. | S20, S21, S22, S23, S24, S25, S26 | parent | four commits |
+| T2d | The producer proper, per S19: the local tool surface the committed traces already name (`read_document`), the declared lexical retrieval it issues, trace assembly with sidecars and the `tool: "model"` encoding of every provider attempt, the malformed call the abort must be able to name, the sanitizer gate with nothing written on refusal, the atomic write, `python -m autopsy record --out traces/live/<run>.json`, the `traces/live/` ignore, and the 429's `Retry-After` carried to the backoff. Tests prove: an unencodable reply assembles into a trace whose abort names a recorded call, a failed-then-retried model attempt assembles into `tool_call`/`error`/`retry`/`tool_call` that `load_trace` accepts, a finished run's trace validates with its model text in the sidecar `output_ref` names, `build`/`verify` ignore `traces/live/`, a sanitizer finding writes neither file and exits 1, a missing live variable exits 2 naming every offender, and `record` end to end against a local `http.server` stand-in produces a trace `load_trace` accepts. | S20, S21, S22, S23, S24, S25, S26 | parent | `16ba402` + `6e532bc` + `7d14576` + `4407d74` |
 | T3 | Three real runs — `groq`, `openrouter` and `google` — one per provider, each with its own key exported in that shell only, all three on the same task, so the comparison is three sessions under three models. Each trace is named `traces/live/<provider>-<model>-<utc>.json`, so the file names who answered. Record: the trace path, the sanitizer's verdict, the `grep -riE '(api[_-]?key\|token\|password\|@[a-z0-9.-]+\.)'` result over `traces/live/`, a `build --out /tmp/…` that proves the trace is ingestible without touching the deliverable, and the bundle's sha256 before and after. The comparison is a table of what each model did —
   stopped at a cap, aborted on a logic failure, or decided — kept here and summarised in `PLAN.md`
   §8, never inside `README.md`'s reproduction path. The `openai` row is exercised by nobody and is
@@ -244,6 +244,34 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L12 (2026-12-05)** — T2d landed in four commits and the producer is real. `16ba402` is the ignore and
+  the loader pin; `6e532bc` is S21/S22/S25 inside the loop; `7d14576` is the assembly, the retrieval, the
+  tool surface and the sanitized atomic write (`src/autopsy/record.py`, 639 lines); `4407d74` is
+  `LiveBackend` and `python -m autopsy record`. `uv run pytest -q` reads **321 passed, exit 0** (291 at
+  the start of this unit), `python -m autopsy --help` lists `record` beside the other three commands, and
+  `store/autopsy.rl` was never touched — its sha256 is unchanged and `git diff` over `store/` is empty.
+  Three decisions taken while landing it, each recorded here because a reader will otherwise re-litigate
+  them in the code:
+  (a) **`read_document` returns the document's text**, not a description of it — the first draft returned
+  `"<doc_id>: N chunks"`, and a tool message the model cannot quote from is not a read. The record keeps
+  the summary line at the head of that same string, so `result_summary` and what the model saw cannot
+  drift apart.
+  (b) **No run total is recorded.** `x_consumed_tokens` was written and then removed: the sanitizer
+  redacts any *key* matching `token` (§4.5), so the number would have been stored as `[REDACTED]` — a
+  false record of a measured count. The per-attempt `x_usage` on each `tool_call(model)` is what a reader
+  sums, and `x_stopped` says how the run ended (S8).
+  (c) **A capped run exits 0.** The command produced the trace it was asked for; the run's shape is
+  `x_stopped` in the trace and named on stdout. A non-zero exit would report a command failure for a
+  finished job, and §V's rule is that the record says what happened, not that the shell must agree.
+  Declared unpinned, so a reader does not mistake silence for coverage: `--k` below 1 is refused (exit 2)
+  and a missing corpus is a `CorpusError` (exit 1), both by construction rather than by a test; and the
+  loop's `at` stamps are clamped by `record._not_before` when a declared `started_at` is later than the
+  machine clock — identical instants are legal and a fabricated sequence is what S22 refuses.
+  Not done here, on purpose: the `AGENTS.md` layout still does not list `agent.py`, `transport.py`,
+  `paths.py`, `queries.py` **or** `record.py`, so adding one row would only move the inconsistency; T4
+  owns that edit, once, with the M7 vocabulary settled. Not verified: no real provider was called — that
+  is T3, and it needs the human author's three keys.
+
 - **L11 (2026-12-05)** — The three T2c assertions that had no RED are faced by mutation, and one of
   them is dead. Method, identical for all three: take the implementation away in place, run the one
   test that pins it, restore, and confirm the tree is clean (`git.exe status --short` empty after
