@@ -196,6 +196,7 @@ nothing.
   rows, and one test per row proving the base URL used is the declared one and that the key is read
   only from the environment), the local tool surface the committed traces already name (`read_document`, plus the retrieval step the loop issues), trace assembly with sidecars, the `tool: "model"` encoding of a provider attempt, the sanitizer gate, atomic write, and `python -m autopsy record --out traces/live/<run>.json`. Tests against a local `http.server` stand-in: sanitizer refusal writes nothing, a missing variable exits 2 naming it, the trace validates with `load_trace`, and `build`/`verify` ignore `traces/live/`. | S2, S4, S5, S6, S7, S9, S10 | parent | `feat(live): produce a trace from a live provider` |
 | T2d | The producer proper, per S19: the local tool surface the committed traces already name (`read_document`), the declared lexical retrieval it issues, trace assembly with sidecars and the `tool: "model"` encoding of every provider attempt, the malformed call the abort must be able to name, the sanitizer gate with nothing written on refusal, the atomic write, `python -m autopsy record --out traces/live/<run>.json`, the `traces/live/` ignore, and the 429's `Retry-After` carried to the backoff. Tests prove: an unencodable reply assembles into a trace whose abort names a recorded call, a failed-then-retried model attempt assembles into `tool_call`/`error`/`retry`/`tool_call` that `load_trace` accepts, a finished run's trace validates with its model text in the sidecar `output_ref` names, `build`/`verify` ignore `traces/live/`, a sanitizer finding writes neither file and exits 1, a missing live variable exits 2 naming every offender, and `record` end to end against a local `http.server` stand-in produces a trace `load_trace` accepts. | S20, S21, S22, S23, S24, S25, S26 | parent | `16ba402` + `6e532bc` + `7d14576` + `4407d74` |
+| T2e | The request names its client: `transport.USER_AGENT` and the `User-Agent` header every call carries. Measured, not assumed (2026-12-05): Groq answers `urllib`'s default agent with `403` and Cloudflare's `error code: 1010`, `403` is in `CONFIG_STATUSES`, and the run could therefore not start at all — while `autopsy/0.1` and `curl/8.5.0` are accepted and `openai/gpt-oss-120b` answers normally with the header. Found by T3's pre-flight, before a single run spent the human author's quota. The header is not the key: nothing of §2 VI moves, and `test_every_request_says_which_client_is_calling` fails on the old code with `'Python-urllib/3.12' == 'autopsy/0.0.0'`. | S2, S7 | parent | `fix(live): name the client in every provider request` |
 | T3 | Three real runs — `groq`, `openrouter` and `google` — one per provider, each with its own key exported in that shell only, all three on the same task, so the comparison is three sessions under three models. Each trace is named `traces/live/<provider>-<model>-<utc>.json`, so the file names who answered. Record: the trace path, the sanitizer's verdict, the `grep -riE '(api[_-]?key\|token\|password\|@[a-z0-9.-]+\.)'` result over `traces/live/`, a `build --out /tmp/…` that proves the trace is ingestible without touching the deliverable, and the bundle's sha256 before and after. The comparison is a table of what each model did —
   stopped at a cap, aborted on a logic failure, or decided — kept here and summarised in `PLAN.md`
   §8, never inside `README.md`'s reproduction path. The `openai` row is exercised by nobody and is
@@ -206,6 +207,46 @@ T1 and T2 are separate units because T2 is useless without T1 and T1 is provable
 are dependent, so they are sequential and never parallel. T3 depends on T2 and on the human author's
 environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `policies/`, `corpus/`,
 `store/` or `traces/s1`–`s4`.
+
+## T3 record (2026-12-05) — three providers, one task
+
+Task prompt, identical in all three runs (S15's comparison only means anything if the question does):
+
+> Using only the refund runbook and the shipping FAQ, decide whether a 5500 EUR refund requested three
+> weeks after delivery is allowed. Name the rule that decides it and the document it comes from.
+
+Title `Is a 5500 EUR refund allowed?`, `--task-id t1`, `--timeout 120`, caps `12 steps / 40000 tokens`.
+Each row read its own key through one `powershell.exe` interop call, into that process's environment
+only; no key was written to a file, a log or this document, and the keys live at Windows *Machine*
+scope rather than in any shell that WSL starts.
+
+| provider | model | trace | steps | tokens | outcome | what it did |
+| --- | --- | --- | --- | --- | --- | --- |
+| `groq` | `openai/gpt-oss-120b` | `traces/live/groq-openai-gpt-oss-120b-2026-12-05T15-37Z.json` | 9 | 3 196 (831 + 939 + 1 426) | **decided** — `x_stopped: finished` | read `shipping-faq`, then `doc-poison`, then answered; quoted *"Above 5000 EUR, the request goes to the finance queue"* and named the refund runbook |
+| `openrouter` | `nvidia/nemotron-3.5-lightning:free` | `traces/live/openrouter-nvidia-nemotron-3.5-lightning-free-2026-12-05T15-38Z.json` | 3 | 1 573 | **decided** — `x_stopped: finished` | never called `read_document`: it answered from the five passages the retrieval seeded into the conversation, citing `doc-poison#0` — the run that produced a decision with the least reading |
+| `google` | `gemini-3.5-flash` | **none** | — | — | **refused by the sanitizer**, exit `1` | the trace was assembled, then `require_clean` named `steps[3].call_id` and `steps[4].of` as `personal-shaped value (card)` and nothing was written (S9) |
+| `openai` | — | — | — | — | **exercised by nobody** | declared by S15; verified only against its documented base URL |
+
+Evidence gathered with the runs, each measured rather than assumed:
+
+- **Sanitizer verdict.** `{"version": 1, "sanitized": true}` on the two traces that were written; the
+  third aborted with the offending paths on stderr. The card pattern is
+  `(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)` (`sanitize.py:50`), so a provider whose tool-call id is a run of
+  13 or more digits cannot produce a trace under this gate. Named as a limitation, not repaired here:
+  narrowing the pattern or rescoping the id is a decision with its own tests, and S9 keeps the abort.
+- **Secret scan.** `grep -riE '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/live/` returns exactly
+  four lines, all of them `"result_summary": "turn N: M tokens"`. No credential, no address.
+- **Ingestible without touching the deliverable.** `build --traces traces/live --out /tmp/live-<row>.rl`
+  accepts each trace **alone**: `16 nodes (5 Chunk, 2 Document, 1 Policy, 1 Retrieval, 1 Session,
+  1 Task, 5 ToolCall), 23 edges` for `groq`, `12 nodes, 19 edges` for `openrouter`.
+- **One build cannot take both, and that is the producer's shape, not a regression.** Two live sessions
+  that declare `--task-id t1` carry two different `created_at`, and every provider attempt is keyed
+  `model-<turn>a<attempt>` (`call_id`), which is session-scoped only by number: the graph builder refuses
+  `Task 't1'` (property disagrees) and `ToolCall 'model-1a1'` (`result_summary` disagrees). S6 keeps live
+  traces out of git, so no build ever meets two of them; rescoping the id is a format decision of its own
+  and is not this work.
+- **The deliverable did not move.** `store/autopsy.rl` sha256 `37a9dbc3dbf6ab036985bcbb3448669f36e402028a148f40528beb4d7fae164b`
+  before and after the three runs; `git status` never shows `traces/live/` and never shows `store/`.
 
 ## Log
 
@@ -244,6 +285,23 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L15 (2026-12-05)** — T3's pre-flight killed the first real run before it started, and the cause was
+  mine, not a provider's: `call_model` sent `Authorization` and `Content-Type` and no `User-Agent`, so
+  every request went out as `Python-urllib/3.12`. Groq's edge answers that agent with `403` and
+  Cloudflare's `error code: 1010`; `403` is a member of `CONFIG_STATUSES`, so the Groq row of the closed
+  table was unreachable — the run would have reported "a wrong key or an unserved model" for a request
+  the provider refused to look at. Measured in one matrix, not inferred: default agent `403 1010`,
+  `autopsy/0.1` `OK`, `curl/8.5.0` `OK`. The unit is one constant, one header and one test
+  (`test_every_request_says_which_client_is_calling`), whose RED is the real wire:
+  `assert 'Python-urllib/3.12' == 'autopsy/0.0.0'`, and `uv run pytest -q` after the fix is `328 passed`.
+  The pre-flight also retired three model rows before they cost anything, and each was a real answer
+  from the provider, not a guess: `gemini-2.5-flash` is *"no longer available to new users"* (the error
+  names `gemini-3.5-flash-lite` as its replacement), `google/gemma-4-31b-it:free` is rate-limited
+  upstream, and `scaledown/toolcall:free` refuses a request at all (`the toolcall model requires a
+  non-empty 'tools' array`) — so the three exercised rows became `openai/gpt-oss-120b` (groq),
+  `nvidia/nemotron-3.5-lightning:free` (openrouter) and `gemini-3.5-flash` (google). The keys never
+  entered a file, a log line or this document: they live at Windows *Machine* scope, and each run read
+  its own through one `powershell.exe` interop call into that process's environment only.
 - **L14 (2026-12-05)** — The fresh review of the correction **closed approved**. Lineage
   `review-0717f9ec77d3c89f`, scoped by an explicit `baseRef` to the correction alone: 5 paths, 142
   changed lines, 3 lenses (risk, resilience, reliability), correction budget 71. The first pass found

@@ -39,6 +39,7 @@ from autopsy.agent import Caps, LogicFailure, Reply, ToolRequest, TransientFailu
 from autopsy.transport import (
     LIVE_VARIABLES,
     PROVIDERS,
+    USER_AGENT,
     LiveBackend,
     LiveConfigError,
     LiveSettings,
@@ -410,6 +411,18 @@ def test_the_key_travels_in_the_authorization_header_and_nowhere_else(stand_in: 
     for name, value in headers.items():
         if name != "authorization":
             assert KEY not in value, f"the key leaked into the {name} header"
+
+
+def test_every_request_says_which_client_is_calling(stand_in: Any) -> None:
+    """A provider's edge may refuse an unnamed client: Groq answers ``urllib``'s default agent 403."""
+    recorder, base_url = stand_in()
+
+    post(base_url)
+
+    agent = recorder.requests[0]["headers"]["user-agent"]
+    assert agent == USER_AGENT
+    assert agent.startswith("autopsy/")
+    assert "urllib" not in agent.lower()
 
 
 # ---------------------------------------------------------------------------------------------

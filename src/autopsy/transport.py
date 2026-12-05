@@ -45,6 +45,7 @@ from email.utils import parsedate_to_datetime
 from types import MappingProxyType
 from typing import Any, NoReturn
 
+from autopsy import __version__
 from autopsy.agent import Caps, LogicFailure, Reply, ToolRequest, TransientFailure, Turn
 from autopsy.traces import ERROR_MESSAGE_LIMIT
 
@@ -62,6 +63,14 @@ PROVIDERS: Mapping[str, str] = MappingProxyType(
 
 #: The one path every accepted provider serves the chat-completions endpoint on.
 CHAT_COMPLETIONS_PATH = "/chat/completions"
+
+#: What every request says it is. A provider's edge is allowed to refuse a request that does not say
+#: — Groq answers ``urllib``'s default agent with ``403`` and Cloudflare's ``error code: 1010``, which
+#: ``CONFIG_STATUSES`` reads as a configuration error and which therefore makes the run impossible to
+#: start at all (measured 2026-12-05: default agent refused, ``autopsy/0.1`` and ``curl/8.5.0``
+#: accepted). Naming the client is not decoration: it is what lets the provider tell one caller from
+#: another, and it costs one header.
+USER_AGENT = f"autopsy/{__version__}"
 
 ENV_PROVIDER = "AUTOPSY_PROVIDER"
 ENV_MODEL = "AUTOPSY_MODEL"
@@ -198,6 +207,7 @@ def call_model(
         headers={
             "Authorization": f"Bearer {settings.api_key}",
             "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
         },
         method="POST",
     )
