@@ -244,6 +244,31 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L14 (2026-12-05)** — The fresh review of the correction **closed approved**. Lineage
+  `review-0717f9ec77d3c89f`, scoped by an explicit `baseRef` to the correction alone: 5 paths, 142
+  changed lines, 3 lenses (risk, resilience, reliability), correction budget 71. The first pass found
+  three more CRITICALs — all introduced by my own first correction, all right, and all of a kind worth
+  naming: `R3-first-call-config-misrecorded` and `R4-first-call-refusal-misreported` because the new
+  `except` turned *every* `LiveConfigError` into `impossible_state` with a message asserting a call
+  that had already happened — false for the first request, which is exactly where a wrong key or an
+  unserved model lands; and `R4-mkdir-outside-rollback` because I had lifted the `mkdir` above the
+  `try`, so an unwritable output location escaped as a raw `OSError` and lost the `ProducerError`
+  contract that promises nothing this run created is left behind. Both corrected in `ec25af0`, test
+  first with the RED observed: the first turn keeps the configuration error the command reports
+  accurately, and only a refusal after a turn answered becomes the logic failure §V records; the
+  `mkdir` is back inside the rollback. 62 diff lines against 66 declared. The targeted validator then
+  **approved** and the acknowledgement burned the authority: `native-approved-acknowledgement-completed`,
+  delivery under ordinary repository policy. `uv run pytest -q` **327 passed, exit 0**; `autopsy verify`
+  `equal`; `store/autopsy.rl` untouched.
+  Carried as non-blocking advisories of this pass, for the next unit: `R3-first-call-unpinned` (the
+  first-call branch is now pinned — that advisory describes the tree before `ec25af0`; what stays is
+  the residual named in the code: a refusal on a retry within turn 1 still reads as a first call, and
+  telling them apart needs `Turn` to carry an attempt or a step count), `R4-untracked-intermediate-parents`
+  (`mkdir(parents=True)` leaves untracked intermediate ancestors when a later write fails), plus the 13
+  advisories of L13 that this correction did not touch.
+  Delivery: none. `S14` — commits stop on `feat/m7-live-path`; no push, no pull request, no merge. T3
+  (three real runs, one per provider) is the next unit and it needs the human author's three keys.
+
 - **L13 (2026-12-05)** — T2d went through native review and the review **escalated**. Lineage
   `review-d4240d4c8fca2229`: 10 paths, 3 427 changed lines, tier medium, four lenses, four reviewer runs,
   one provider refuter and one targeted validator. The reviewers raised three CRITICAL findings, all
