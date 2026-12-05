@@ -20,6 +20,7 @@ from autopsy.corpus import Document, load_corpus
 from autopsy.record import (
     MODEL_TOOL,
     READ_TOOL,
+    ProducerError,
     Retrieval,
     Session,
     produce,
@@ -269,6 +270,29 @@ def test_the_retrieval_is_lexical_and_declares_that_it_is() -> None:
     scores = [entry["score"] for entry in retrieval.returns]
     assert scores == sorted(scores, reverse=True)
     assert all(entry["text_sha256"].startswith("sha256:") for entry in retrieval.returns)
+
+
+def test_a_failure_creating_the_output_directory_is_a_producer_error(tmp_path: Path) -> None:
+    """S24: the declared contract holds when the directory itself cannot be created.
+
+    A read-only or occupied output location raises `OSError` from the `mkdir`, not from the write,
+    so it has to be inside the same rollback that promises nothing this run created is left behind.
+    """
+    occupied = tmp_path / "live"
+    occupied.write_text("not a directory", encoding="utf-8")
+    out = occupied / "groq-test-model-2026-12-05.json"
+
+    with pytest.raises(ProducerError) as raised:
+        produce(
+            backend=Scripted(Reply(text="thirty days", usage=5)),
+            caps=Caps(max_steps=4, max_tokens=100),
+            session=SESSION,
+            corpus_root=CORPUS,
+            out=out,
+            k=1,
+        )
+
+    assert str(out) in str(raised.value)
 
 
 def test_a_personal_datum_in_the_reply_writes_nothing_at_all(tmp_path: Path) -> None:

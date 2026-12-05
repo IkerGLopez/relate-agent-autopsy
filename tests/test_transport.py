@@ -508,6 +508,21 @@ def test_a_refusal_after_the_run_started_is_a_recorded_logic_failure(
     assert str(status) in str(raised.value)
 
 
+def test_a_first_call_refusal_stays_the_configuration_error_it_is(stand_in: Any) -> None:
+    """S17/§V: before anything ran, a refusal is the configuration fact it is, not a logic failure.
+
+    The most likely live mistake is a wrong key or a model the provider does not serve, and it
+    answers the first request. Recording that as an `impossible_state` would write a forensic claim
+    about a run that never had a turn, and its message would assert a call that never happened.
+    """
+    _, base_url = stand_in(status=401, payload={"error": {"message": "bad key"}})
+    backend = LiveBackend(settings_at(base_url))
+    turn = Turn(number=1, max_tokens=10, messages=({"role": "user", "content": "hello"},))
+
+    with pytest.raises(LiveConfigError):
+        backend.next_step(turn)
+
+
 @pytest.mark.parametrize("status", [500, 502, 503])
 def test_http_5xx_is_a_transient_provider_error(stand_in: Any, status: int) -> None:
     _, base_url = stand_in(status=status, payload={"error": {"message": "upstream is unwell"}})

@@ -593,13 +593,16 @@ def _write_all(
     # be lost to a missing output directory in a fresh clone (`.gitignore` keeps the directory
     # untracked, so it really is absent the first time).
     created: list[Path] = []
-    for parent in (target.parent, directory if sidecars else None):
-        if parent is None or parent.exists():
-            continue
-        parent.mkdir(parents=True)
-        created.append(parent)
     written: list[Path] = []
     try:
+        # Inside the `try` on purpose: an unwritable or occupied output location raises `OSError`
+        # from the `mkdir`, not from the write, so it belongs to the same rollback that promises
+        # nothing this run created is left behind.
+        for parent in (target.parent, directory if sidecars else None):
+            if parent is None or parent.exists():
+                continue
+            parent.mkdir(parents=True)
+            created.append(parent)
         for name in sorted(sidecars):
             path = directory / name
             _write_atomically(path, sidecars[name])

@@ -448,13 +448,20 @@ class LiveBackend:
         try:
             answer = call_model(self.settings, payload, timeout=self.timeout)
         except LiveConfigError as error:
-            # A 401/403/404 is a configuration fact only while nothing has run. `call_model` cannot
-            # tell the first request from the fifth, and out of `next_step` this class is not a
-            # `BackendFailure`, so `run` would record no step and no stop reason and the record of
-            # every turn that already answered would vanish — the invisible attempt §V forbids. It
-            # leaves as the logic failure it is: never retried, always recorded (S17, §V).
+            # A 401/403/404 is a configuration fact only while nothing has run. On the first turn the
+            # run has no call to lose and the command's "nothing was written" is true, so it keeps
+            # leaving as the configuration error it is — the most likely live mistake, a wrong key or
+            # an unserved model, answers exactly that request. After it, this class is not a
+            # `BackendFailure`, so `run` would record no step and no stop reason and the record of a
+            # turn that already answered would vanish: the invisible attempt §V forbids.
+            # Known limit, named rather than hidden: the seam carries the turn number and nothing
+            # finer, so a refusal on a retry within turn 1 reads as a first call. Telling those apart
+            # needs `Turn` to carry an attempt or a step count, which is a seam decision of its own.
+            if turn.number == 1:
+                raise
             raise LogicFailure(
-                "impossible_state", f"the provider refused a call this run had already made: {error}"
+                "impossible_state",
+                f"the provider refused a call after turn {turn.number - 1} had answered: {error}",
             ) from error
         return _reply(answer)
 
