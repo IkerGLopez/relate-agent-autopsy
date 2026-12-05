@@ -10,6 +10,10 @@ Three rules are pinned here and nothing else:
 * **S2** — no key in a message, ever. The key travels in the ``Authorization`` header of one request
   and nowhere else: not in the body, not in the path, not in an error's text.
 
+* **T2d** — the one backend that talks to a provider maps a turn to one chat-completions
+  request and an answer to a ``Reply``, and refuses an answer whose usage it cannot account
+  for, because the token cap is measured against that number (§2 VI).
+
 No socket here leaves ``127.0.0.1``: every call is answered by an ``http.server`` stand-in on a free
 loopback port, so this file passes on a machine with no network and no ``relate`` binary. Failure
 classification is asserted by the type *and* the kind the loop already understands
@@ -31,10 +35,11 @@ from typing import Any, Iterator
 
 import pytest
 
-from autopsy.agent import Caps, LogicFailure, TransientFailure
+from autopsy.agent import Caps, LogicFailure, Reply, ToolRequest, TransientFailure, Turn
 from autopsy.transport import (
     LIVE_VARIABLES,
     PROVIDERS,
+    LiveBackend,
     LiveConfigError,
     LiveSettings,
     call_model,
@@ -702,3 +707,203 @@ def test_importing_the_cli_does_not_import_the_transport() -> None:
 
     assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
     assert result.stdout.strip() == "TRANSPORT-IMPORTED: False"
+# ---------------------------------------------------------------------------------------------
+# T2d — the one backend that talks to a provider: a turn in, a request out, an answer mapped back
+# ---------------------------------------------------------------------------------------------
+
+#: One user turn, and the tool surface in the wire shape the producer declares.
+MESSAGES = ({"role": "user", "content": "summarise doc-1"},)
+SURFACE = (
+    {
+        "type": "function",
+        "function": {
+            "name": "read_document",
+            "description": "Read one corpus document by its declared doc_id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"doc_id": {"type": "string"}},
+                "required": ["doc_id"],
+            },
+        },
+    },
+)
+
+#: A reply that asks for a tool call, the way a provider returns one: arguments are JSON text.
+TOOL_CALL_REPLY: dict[str, Any] = {
+    "choices": [
+        {
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "read_document",
+                            "arguments": json.dumps({"doc_id": "doc-1"}),
+                        },
+                    }
+                ],
+            },
+        }
+    ],
+    "usage": {"prompt_tokens": 20, "completion_tokens": 1, "total_tokens": 21},
+}
+
+
+def a_turn(
+    *, number: int = 1, max_tokens: int = 128, tools: tuple[Mapping[str, object], ...] = ()
+) -> Turn:
+    """One turn as the loop hands it over: the conversation so far and the surface it may call."""
+    return Turn(number=number, max_tokens=max_tokens, messages=MESSAGES, tools=tools)
+
+
+def test_the_backend_sends_the_turn_as_a_chat_completions_request(stand_in: Any) -> None:
+    """S7/§3: the model, the conversation and the remaining budget travel as one POST.
+
+    ``max_tokens`` is the budget the loop has left, not a number this module picked (§2 VI): the
+    request body is asserted whole, so a field added here without a test cannot slip in.
+    """
+    recorder, base_url = stand_in()
+
+    reply = LiveBackend(settings_at(base_url)).next_step(a_turn())
+
+    request = recorder.requests[0]
+    assert request["method"] == "POST"
+    assert request["path"] == "/chat/completions"
+    assert json.loads(request["body"]) == {
+        "model": "test-model",
+        "messages": [dict(message) for message in MESSAGES],
+        "max_tokens": 128,
+    }
+    # The reply is the mapped answer: text, the reported tokens and no calls, in one shape.
+    assert reply == Reply(text="ok", usage=10, tool_requests=())
+
+
+def test_the_tool_surface_travels_only_when_the_turn_carries_one(stand_in: Any) -> None:
+    """An empty ``tools`` is not sent as ``[]``: a request that declares no surface says nothing.
+
+    The two cases are one rule, so both are asserted here: the previous test pins the absent key,
+    this one the present definition.
+    """
+    recorder, base_url = stand_in()
+
+    LiveBackend(settings_at(base_url)).next_step(a_turn(tools=SURFACE))
+
+    body = json.loads(recorder.requests[0]["body"])
+    assert body["tools"] == list(SURFACE)
+
+
+def test_the_answer_maps_to_text_usage_and_decoded_tool_calls(stand_in: Any) -> None:
+    """The wire's ``arguments`` is JSON text; the loop's ``ToolRequest`` carries the object.
+
+    A provider that says ``content`` is null (it answered with calls instead of prose) is not an
+    error: the text of that turn is empty, and the calls it asked for are what the turn is.
+    """
+    _, base_url = stand_in(payload=TOOL_CALL_REPLY)
+
+    reply = LiveBackend(settings_at(base_url)).next_step(a_turn())
+
+    assert reply.text == ""
+    assert reply.usage == 21
+    assert reply.tool_requests == (
+        ToolRequest(call_id="c1", tool="read_document", arguments={"doc_id": "doc-1"}),
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"choices": [], "usage": {"total_tokens": 1}},
+        {"choices": [{"message": {"role": "assistant", "content": "ok"}}]},
+        {"choices": [{"message": {"role": "assistant", "content": "ok"}}], "usage": {}},
+        {"choices": [{"message": {"content": 7}}], "usage": {"total_tokens": 3}},
+        {"choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": -1}},
+    ],
+    ids=["no-choices", "empty-choices", "no-usage", "no-total", "text-not-a-string", "negative-total"],
+)
+def test_an_answer_the_loop_cannot_account_for_is_a_malformed_step(
+    stand_in: Any, payload: dict[str, Any]
+) -> None:
+    """§2 VI: a run whose tokens cannot be accounted does not record a session.
+
+    ``usage.total_tokens`` is what the cap is measured against, so it is never defaulted: an
+    absent, negative or non-integer total is a step the loop cannot record, which is a logic
+    failure and aborts rather than a transient one that repeating might fix (§V).
+    """
+    _, base_url = stand_in(payload=payload)
+
+    with pytest.raises(LogicFailure) as raised:
+        LiveBackend(settings_at(base_url)).next_step(a_turn())
+
+    assert raised.value.kind == "malformed_step"
+    assert not isinstance(raised.value, TransientFailure)
+    assert KEY not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"id": "c1", "type": "function", "function": {"name": "read_document", "arguments": "soon"}},
+        {"id": "c1", "type": "function", "function": {"name": "read_document", "arguments": "[1, 2]"}},
+        {"id": "c1", "type": "function"},
+        {"type": "function", "function": {"name": "read_document", "arguments": "{}"}},
+    ],
+    ids=["not-json", "not-an-object", "no-function", "no-id"],
+)
+def test_tool_arguments_the_loop_cannot_carry_are_a_malformed_step(
+    stand_in: Any, entry: dict[str, Any]
+) -> None:
+    """An arguments value with no object behind it names a call that cannot be recorded as made.
+
+    The abort §V asks for is recorded against that call (S21), which only works if the mapping
+    refuses it here instead of handing the loop a reshaped stand-in.
+    """
+    payload = {
+        "choices": [{"message": {"content": "ok", "tool_calls": [entry]}}],
+        "usage": {"total_tokens": 3},
+    }
+    _, base_url = stand_in(payload=payload)
+
+    with pytest.raises(LogicFailure) as raised:
+        LiveBackend(settings_at(base_url)).next_step(a_turn())
+
+    assert raised.value.kind == "malformed_step"
+    assert not isinstance(raised.value, TransientFailure)
+
+
+def test_the_backend_never_retries_a_failed_request(stand_in: Any) -> None:
+    """S3/§V: the wire classifies and the loop decides, so one turn is one request.
+
+    A backend that retried inside itself would make the failed attempt invisible, and §V's
+    attempt → error → retry sequence unrecordable.
+    """
+    recorder, base_url = stand_in(status=500, payload={"error": {"message": "upstream is unwell"}})
+
+    with pytest.raises(TransientFailure) as raised:
+        LiveBackend(settings_at(base_url)).next_step(a_turn())
+
+    assert raised.value.kind == "provider_error"
+    assert len(recorder.requests) == 1
+
+
+def test_the_backend_passes_its_timeout_to_the_wire(stand_in: Any) -> None:
+    """The declared 60 s default is not used silently when a caller asks for a shorter deadline."""
+    _, base_url = stand_in(delay=0.4)
+
+    with pytest.raises(TransientFailure) as raised:
+        LiveBackend(settings_at(base_url), timeout=0.05).next_step(a_turn())
+
+    assert raised.value.kind == "timeout"
+
+
+def test_the_backend_repr_does_not_carry_the_key() -> None:
+    """S2: the backend holds the settings, so its ``repr`` is the shortest path to a log line."""
+    backend = LiveBackend(settings_at("http://127.0.0.1:9"))
+
+    assert backend.timeout == 60.0
+    assert KEY not in repr(backend)
+    assert KEY not in str(backend)

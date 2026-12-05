@@ -17,7 +17,8 @@ Three decisions live here, and each has a reason that is not a preference:
   node and one that did not cannot be invented.
 
 Two boundaries are deliberately not crossed here. Nothing assembles a trace and nothing writes a
-file — that is T2c. And nothing about a key is ever put into a message: the key reaches the
+file — that is ``autopsy.record``, the producer. And nothing about a key is ever put into a
+message: the key reaches the
 ``Authorization`` header of one request and no ``str()``, ``repr()``, exception message or log line
 carries it (``CONSTITUTION.md`` §2 VI, S2). That is why :class:`LiveSettings` keeps ``api_key`` out
 of its ``repr``, which is where a dataclass normally leaks it.
@@ -32,6 +33,7 @@ only as the reason, never used to reclassify.
 
 from __future__ import annotations
 
+import copy
 import http.client
 import json
 import urllib.error
@@ -43,7 +45,7 @@ from email.utils import parsedate_to_datetime
 from types import MappingProxyType
 from typing import Any, NoReturn
 
-from autopsy.agent import Caps, LogicFailure, TransientFailure
+from autopsy.agent import Caps, LogicFailure, Reply, ToolRequest, TransientFailure, Turn
 from autopsy.traces import ERROR_MESSAGE_LIMIT
 
 #: The accepted providers and the base URL each one documents for OpenAI-compatible chat
@@ -411,3 +413,127 @@ def _positive_int(name: str, raw: str, problems: list[str]) -> int | None:
         return None
     return value
 
+
+@dataclass(frozen=True)
+class LiveBackend:
+    """The one :class:`autopsy.agent.Backend` that talks to a provider: a turn in, an answer out.
+
+    Why the wire mapping lives in this class and not in the loop: the loop owns what a run costs and
+    what a failure means, and neither depends on how a provider spells its answer. Everything
+    wire-shaped is undone here — the request body, a ``content`` of ``null``, the JSON text an
+    arguments field holds — so ``autopsy.agent`` sees one shape and only one. The backend never
+    retries (§V): a failure leaves as the class :func:`call_model` already raised, and the loop
+    records the failed attempt, its error and the retry it decides on, so a retry that happened is
+    a visible node and one that did not cannot be invented.
+
+    ``timeout`` bounds one socket operation, which is the only deadline ``urlopen`` offers; the
+    message :func:`call_model` raises says so instead of claiming an end-to-end bound (advisory
+    ``R4-per-read-timeout-only``).
+    """
+
+    settings: LiveSettings
+    timeout: float = 60.0
+
+    def next_step(self, turn: Turn) -> Reply:
+        """Send ``turn`` as one chat-completions request, and map the answer back to a ``Reply``."""
+        payload: dict[str, Any] = {
+            "model": self.settings.model,
+            "messages": [dict(message) for message in turn.messages],
+            "max_tokens": turn.max_tokens,
+        }
+        if turn.tools:
+            # Only when the turn declares a surface: a request that offers no tool must not say it
+            # offers an empty one, because those are different statements to a provider.
+            payload["tools"] = [copy.deepcopy(dict(tool)) for tool in turn.tools]
+        return _reply(call_model(self.settings, payload, timeout=self.timeout))
+
+
+def _reply(answer: Mapping[str, Any]) -> Reply:
+    """The loop's answer: its text, the tokens it reported, and the calls it asked for.
+
+    ``usage.total_tokens`` is required rather than defaulted (§2 VI): it is what ``Caps.max_tokens``
+    is accounted against, so an unreadable total is a step the loop cannot record — a
+    ``malformed_step`` that aborts, never a zero that would let the run spend past its ceiling. The
+    same reasoning refuses a negative or non-integer total, and a ``content`` that is neither a
+    string nor ``null``.
+    """
+    choices = answer.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise LogicFailure("malformed_step", "the provider answered without a choice (choices[0])")
+    first = choices[0]
+    message = first.get("message") if isinstance(first, Mapping) else None
+    if not isinstance(message, Mapping):
+        raise LogicFailure(
+            "malformed_step", "the provider's first choice carries no message object"
+        )
+
+    usage = answer.get("usage")
+    total = usage.get("total_tokens") if isinstance(usage, Mapping) else None
+    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        raise LogicFailure(
+            "malformed_step",
+            "the provider reported no usable usage.total_tokens, so this run's tokens cannot be "
+            "accounted against its cap",
+        )
+
+    content = message.get("content")
+    if content is None:
+        # A provider that answered with tool calls sends no prose; the empty text is what it said.
+        text = ""
+    elif isinstance(content, str):
+        text = content
+    else:
+        raise LogicFailure(
+            "malformed_step",
+            f"the provider's message content is a {type(content).__name__}, not text",
+        )
+    return Reply(text=text, usage=total, tool_requests=_tool_requests(message.get("tool_calls")))
+
+
+def _tool_requests(raw: object) -> tuple[ToolRequest, ...]:
+    """The calls an answer asked for, with each ``arguments`` JSON text decoded to its object.
+
+    An arguments value with no object behind it — text that is not JSON, or JSON that is not an
+    object — is refused here instead of being reshaped into a stand-in: the loop records the abort
+    against the call that asked for it (S21), and a stand-in would be the filled-in partial result
+    §V forbids.
+    """
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise LogicFailure(
+            "malformed_step",
+            f"the provider's tool_calls is a {type(raw).__name__}, not a list",
+        )
+    requests: list[ToolRequest] = []
+    for position, entry in enumerate(raw):
+        if not isinstance(entry, Mapping):
+            raise LogicFailure(
+                "malformed_step",
+                f"tool call {position} is a {type(entry).__name__}, not an object",
+            )
+        function = entry.get("function")
+        call_id = entry.get("id")
+        name = function.get("name") if isinstance(function, Mapping) else None
+        arguments = function.get("arguments") if isinstance(function, Mapping) else None
+        if not isinstance(call_id, str) or not call_id:
+            raise LogicFailure("malformed_step", f"tool call {position} carries no id")
+        if not isinstance(name, str) or not name:
+            raise LogicFailure("malformed_step", f"tool call {call_id} carries no function name")
+        if not isinstance(arguments, str):
+            raise LogicFailure(
+                "malformed_step", f"tool call {call_id} ({name}) carries no arguments JSON text"
+            )
+        try:
+            decoded = json.loads(arguments)
+        except json.JSONDecodeError:
+            raise LogicFailure(
+                "malformed_step", f"tool call {call_id} ({name}) has arguments that are not JSON"
+            ) from None
+        if not isinstance(decoded, dict):
+            raise LogicFailure(
+                "malformed_step",
+                f"tool call {call_id} ({name}) has arguments that are not a JSON object",
+            )
+        requests.append(ToolRequest(call_id=call_id, tool=name, arguments=decoded))
+    return tuple(requests)

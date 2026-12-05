@@ -257,3 +257,132 @@ def test_a_personal_datum_in_the_reply_writes_nothing_at_all(tmp_path: Path) -> 
     assert not (tmp_path / "live").exists()
 
 
+def test_a_refused_run_exits_one_and_names_the_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S24/S9: the command's exit code is the sanitizer's verdict, and the disk stays as it was.
+
+    The producer's refusal is asserted where it happens; this asserts the mapping a script sees —
+    exit 1, the finding on stderr, no key in it — because a refusal reported as success would make
+    `record` a command whose exit code cannot be trusted by anything that runs it.
+    """
+    monkeypatch.setenv("AUTOPSY_PROVIDER", "groq")
+    monkeypatch.setenv("AUTOPSY_MODEL", "test-model")
+    monkeypatch.setenv("AUTOPSY_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("AUTOPSY_MAX_STEPS", "4")
+    monkeypatch.setenv("AUTOPSY_MAX_TOKENS", "100")
+    monkeypatch.setattr(
+        "autopsy.transport.LiveBackend",
+        lambda settings, timeout=60.0: Scripted(Reply(text="write to ana@example.com", usage=5)),
+    )
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    code = cli.main(
+        [
+            "record",
+            "--out",
+            str(out),
+            "--corpus",
+            str(CORPUS),
+            "--task",
+            "What is the refund window?",
+            "--session-id",
+            "s5",
+        ]
+    )
+
+    printed = capsys.readouterr()
+    assert code == 1
+    assert printed.out == ""
+    assert printed.err.strip()
+    assert "not-a-real-key" not in printed.err
+    assert "ana@example.com" not in printed.err
+    assert not out.exists()
+    assert not (tmp_path / "live").exists()
+
+
+def test_record_writes_a_trace_from_a_scripted_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S24: the command reads the environment, runs, and says where the trace went.
+
+    The transport is replaced, not the loop: what is under test is the wiring from five environment
+    variables through `resolve_live` to a written, loadable trace (S4, S1).
+    """
+    monkeypatch.setenv("AUTOPSY_PROVIDER", "groq")
+    monkeypatch.setenv("AUTOPSY_MODEL", "test-model")
+    monkeypatch.setenv("AUTOPSY_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("AUTOPSY_MAX_STEPS", "4")
+    monkeypatch.setenv("AUTOPSY_MAX_TOKENS", "100")
+    monkeypatch.setattr(
+        "autopsy.transport.LiveBackend",
+        lambda settings, timeout=60.0: Scripted(Reply(text="thirty days", usage=5)),
+    )
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    code = cli.main(
+        [
+            "record",
+            "--out",
+            str(out),
+            "--corpus",
+            str(CORPUS),
+            "--task",
+            "What is the refund window?",
+            "--session-id",
+            "s5",
+            "--task-id",
+            "t5",
+            "--k",
+            "2",
+        ]
+    )
+
+    printed = capsys.readouterr()
+    assert code == 0
+    assert str(out) in printed.out and "finished" in printed.out
+    assert printed.err == ""
+    trace = load_trace(out)
+    assert trace.document["session"]["model"] == "groq:test-model"
+    assert trace.document["session"]["task"]["prompt"] == "What is the refund window?"
+    assert trace.document["steps"][0]["step_type"] == "retrieve"
+
+
+def test_a_missing_live_variable_exits_two_naming_every_offender(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S4/S24: every missing variable at once, exit 2, and nothing written.
+
+    One variable per attempt is what the single-error form costs a human author, and an unread
+    ceiling is not a ceiling, so neither is defaulted.
+    """
+    names = (
+        "AUTOPSY_PROVIDER",
+        "AUTOPSY_MODEL",
+        "AUTOPSY_API_KEY",
+        "AUTOPSY_MAX_STEPS",
+        "AUTOPSY_MAX_TOKENS",
+    )
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    code = cli.main(
+        [
+            "record",
+            "--out",
+            str(out),
+            "--corpus",
+            str(CORPUS),
+            "--task",
+            "What is the refund window?",
+            "--session-id",
+            "s5",
+        ]
+    )
+
+    printed = capsys.readouterr()
+    assert code == 2
+    for name in names:
+        assert name in printed.err
+    assert not out.exists()
