@@ -469,7 +469,9 @@ def test_an_unreadable_retry_after_is_not_a_delay(stand_in: Any) -> None:
     """S25: a header that cannot be read is ignored, and the declared backoff applies.
 
     Guessing a number from ``soon`` would record a delay nobody stated. ``None`` is the honest
-    answer, and it is distinguishable from the zero a past date means.
+    answer, and it is distinguishable from the zero a past date means. This one is a guard on the
+    same code as the two above, so it has no RED of its own: its RED was observed by mutating the
+    parser to answer ``1000`` for an unreadable header, which turns it red (L11, S26).
     """
     _, base_url = stand_in(
         status=429,

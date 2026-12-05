@@ -244,6 +244,49 @@ environment. T4 depends on T3. Nothing here touches `viewer/`, `queries/`, `poli
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L13 (2026-12-05)** — T2d went through native review and the review **escalated**. Lineage
+  `review-d4240d4c8fca2229`: 10 paths, 3 427 changed lines, tier medium, four lenses, four reviewer runs,
+  one provider refuter and one targeted validator. The reviewers raised three CRITICAL findings, all
+  introduced by this unit and all real:
+  **`R3-no-sidecar-write`** and **`R4-outdir-missing-on-early-abort`** are one defect named twice — I had
+  made the output directory conditional on a sidecar, so the run that never got an answer (a timeout
+  storm, a 400, an exhausted retry budget) assembled and sanitized a valid trace and then threw it away
+  with `FileNotFoundError`, because `traces/live/` is git-ignored and absent in a fresh clone. That is
+  the one run a forensic producer must not lose, and the finding is fair: I introduced it in
+  `7d14576` while tidying an empty directory away.
+  **`R1-midrun-config-escape`** (also `R3-midrun-config-error`, `R4-midrun-config-error`): a 401/403/404
+  after turns had already answered left `call_model` as `LiveConfigError`, which is not a
+  `BackendFailure`, so `run` recorded no step and no stop reason and the command printed "the live run
+  never started" — false, and exactly the invisible attempt §V forbids. Both are corrected in `6e844cd`,
+  test-first with the RED observed (`FileNotFoundError`, and `LiveConfigError` raised where a
+  `LogicFailure` was required); the correction is 86 diff lines against the 90 declared.
+  Then the **targeted validator rejected the correction** for all three findings and the authority moved
+  to `escalated` / `native_stop_required`. That is recorded as what happened, not explained away: the
+  validator's reasoning is not mine to summarise, the lineage is terminal until the maintainer inspects
+  it, and no further lifecycle step was taken from here. The unit is therefore **not approved**, and the
+  next move is the human's: inspect the lineage, or take the correction as a new candidate under a fresh
+  review.
+  The independent verifier (`gentle-ai-verify`, required because the assessment read the candidate high
+  risk) returned **met** for S20, S21, S22, S23, S24, S25, S26, S1/S5/S11 and S2, independently
+  reproduced both blockers and all four S26 mutations, and measured `autopsy verify` as `equal`. It also
+  caught two honesty defects in my own claims, both now closed: `6e532bc`'s body says "(294 before)"
+  where the verifier measured **292** at the parent — the number is unreconciled and stays named as
+  unreconciled rather than defended, and the lesson is that a suite total is evidence only with the tree
+  it was measured on; and the same body says the unreadable-header guard's mutation RED "is recorded in
+  the test's docstring", which was false when committed, so the note is added here.
+  Carried, not fixed, as non-blocking advisories of this pass (T2d is one bounded correction and these
+  are not corrections): `R4-retry-after-unbounded` (a stated delay is slept in full with no ceiling),
+  `R3-negative-timeout` / `R1-timeout-unvalidated` (`--timeout` accepts zero and negative values and dies
+  with a traceback instead of exit 2), `R4-interrupt-loses-record` (nothing is on disk until the run ends,
+  so an interrupt loses the record), `R3-history-shared-by-reference` (messages cross the seam by
+  reference while the tools are deep-copied), `R2-002` / `R2-003` (two module docstrings that now describe
+  an older surface), and the producer's refusal naming the wrapper key `text` rather than the sidecar
+  file it refused. Also for T3, measured by the verifier and worth knowing before the first real run:
+  `max_tokens` is sent as the whole remaining budget, which groq and google may refuse with a 400 (an
+  abort on turn 1); an answer without `usage.total_tokens` is a `malformed_step`; reusing `--session-id`
+  overwrites that session's sidecars; and a 402 is a logic failure, so the command exits 0 with the run's
+  shape only in the trace.
+
 - **L12 (2026-12-05)** — T2d landed in four commits and the producer is real. `16ba402` is the ignore and
   the loader pin; `6e532bc` is S21/S22/S25 inside the loop; `7d14576` is the assembly, the retrieval, the
   tool surface and the sanitized atomic write (`src/autopsy/record.py`, 639 lines); `4407d74` is
