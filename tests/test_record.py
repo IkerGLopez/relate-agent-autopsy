@@ -2,29 +2,91 @@
 
 Why these tests exist: `record` is the only command that reads a credential and the only one whose
 output a stranger may later read as evidence. Every rule of that path therefore has to be observable
-without a network, without a key and without spending a token — a local ``http.server`` stands in for
-the provider, and the sanitizer's refusal is asserted on what is *absent* from the disk, because a
-refusal that leaves a file behind is not a refusal (S9).
+without a network, without a key and without spending a token — a scripted backend stands in for the
+model, the committed corpus is the documents, and the sanitizer's refusal is asserted on what is
+*absent* from the disk, because a refusal that leaves a file behind is not a refusal (S9).
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from autopsy import __main__ as cli
+from autopsy.agent import Caps, Reply, ToolRequest, TransientFailure, run
+from autopsy.corpus import Document, load_corpus
+from autopsy.record import (
+    MODEL_TOOL,
+    READ_TOOL,
+    Retrieval,
+    Session,
+    produce,
+    retrieve,
+)
+from autopsy.sanitize import SanitizationError
 from autopsy.traces import load_trace, load_traces
 from tests.support import renamed_session, sample_trace_document, write_trace
+
+ROOT = Path(__file__).resolve().parents[1]
+CORPUS = ROOT / "corpus"
+SESSION = Session(
+    session_id="s5",
+    title="A live run",
+    started_at="2026-12-05T10:00:00Z",
+    model="groq:test-model",
+    trace_path="live/groq-test-model-2026-12-05.json",
+    task_id="t5",
+    prompt="What is the refund window for a late delivery?",
+    created_at="2026-12-05T09:59:00Z",
+)
+
+
+class Scripted:
+    """The backend a test scripts: one queued answer per turn, or a queued failure."""
+
+    def __init__(self, *answers: Reply | Exception) -> None:
+        self._answers = list(answers)
+        self.asked = 0
+
+    def next_step(self, turn: Any) -> Reply:
+        self.asked += 1
+        answer = self._answers.pop(0) if self._answers else Reply(text="out of script", usage=1)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def corpus() -> tuple[Document, ...]:
+    """The committed documents, which are the producer's only readable surface."""
+    return load_corpus(CORPUS)
+
+
+def a_finished_run(tmp_path: Path, **overrides: Any) -> tuple[Path, Any]:
+    """Produce one trace from a run that reads a document and then answers."""
+    documents = corpus()
+    read = ToolRequest(call_id="c1", tool=READ_TOOL, arguments={"doc_id": documents[0].doc_id})
+    backend = Scripted(Reply(usage=7, tool_requests=(read,)), Reply(text="thirty days", usage=5))
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+    options: dict[str, Any] = {
+        "backend": backend,
+        "caps": Caps(max_steps=8, max_tokens=1000),
+        "session": SESSION,
+        "corpus_root": CORPUS,
+        "out": out,
+        "k": 3,
+    }
+    options.update(overrides)
+    return out, produce(**options)
 
 
 def test_a_live_trace_directory_is_invisible_to_the_loader(tmp_path: Path) -> None:
     """S6: a trace under ``traces/live/`` is on disk and never loaded.
 
-    ``load_traces`` is the seam both `build` and `verify` call, and it globs ``*.json`` in exactly
-    one directory, so the guarantee is that seam's alone. The pin is honest about its own kind: it
-    does not fail against the base tree, so its RED was observed by widening the glob to ``**``,
+    ``load_traces`` is the seam both `build` and `verify` call, and it globs ``*.json`` in exactly one
+    directory, so the guarantee is that seam's alone. This one is a regression pin and says so: it
+    does not fail against the base tree, and its RED was observed by widening the glob to ``**``,
     which turns it red (L11, S26).
     """
     committed = write_trace(tmp_path, sample_trace_document())
@@ -36,3 +98,162 @@ def test_a_live_trace_directory_is_invisible_to_the_loader(tmp_path: Path) -> No
 
     assert [trace.path for trace in loaded] == [committed]
     assert loaded == (load_trace(committed),)
+
+
+def test_a_finished_run_produces_a_trace_the_loader_accepts(tmp_path: Path) -> None:
+    """S20/S23: the assembled document is legal, and it says what the model could see."""
+    out, production = a_finished_run(tmp_path)
+
+    trace = load_trace(out)
+    steps = trace.document["steps"]
+    assert [step["step_type"] for step in steps] == [
+        "retrieve",
+        "tool_call",
+        "model_call",
+        "tool_call",
+        "tool_call",
+        "model_call",
+    ]
+    # Every provider attempt is a `tool_call` named `model`, and the observable follows it (S20).
+    assert steps[1]["tool"] == MODEL_TOOL and steps[1]["status"] == "ok"
+    assert steps[4]["tool"] == MODEL_TOOL and steps[4]["status"] == "ok"
+    assert steps[3]["tool"] == READ_TOOL and steps[3]["args"] == {"doc_id": corpus()[0].doc_id}
+    # What the model could see: the retrieved chunks first, then the document it asked to read.
+    retrieved = [entry["chunk_id"] for entry in steps[0]["returns"]]
+    assert steps[2]["context_chunk_ids"] == retrieved
+    read_ids = [chunk.chunk_id for chunk in corpus()[0].chunks]
+    assert steps[5]["context_chunk_ids"] == retrieved + read_ids
+    # The model's text lives in the sidecar `output_ref` names, beside the trace and inside the
+    # session directory, which is where `build` looks for it.
+    sidecar = out.parent / SESSION.session_id / steps[5]["output_ref"]
+    assert sidecar.read_text(encoding="utf-8") == "thirty days"
+    assert production.stop_reason == "finished"
+    assert trace.document["x_stopped"] == "finished"
+    assert trace.document["session"]["model"] == "groq:test-model"
+    assert trace.document["sanitizer"] == {"version": 1, "sanitized": True}
+
+
+def test_a_failed_then_retried_model_attempt_assembles_into_the_retry_shape(
+    tmp_path: Path,
+) -> None:
+    """S20: the retry names a failed `tool_call` and the call it retried into, and it validates.
+
+    `traces.py` refuses a `retry` whose `retry_of` is not a failed call or whose `call_id` is not a
+    `tool_call`, so a provider retry can only be written down if every attempt is a `tool_call`.
+    """
+    backend = Scripted(
+        TransientFailure("rate_limit", "429 from the provider", retry_after_ms=2000),
+        Reply(text="paid, thirty days", usage=9),
+    )
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    produce(
+        backend=backend,
+        caps=Caps(max_steps=8, max_tokens=1000, max_retries=1),
+        session=SESSION,
+        corpus_root=CORPUS,
+        out=out,
+        k=3,
+        sleep=lambda seconds: None,
+    )
+
+    steps = load_trace(out).document["steps"]
+    assert [step["step_type"] for step in steps] == [
+        "retrieve",
+        "tool_call",
+        "error",
+        "retry",
+        "tool_call",
+        "model_call",
+    ]
+    failed, error, retry, answered = steps[1], steps[2], steps[3], steps[4]
+    assert failed["tool"] == MODEL_TOOL and failed["status"] == "error" and failed["attempt"] == 1
+    assert error["of"] == failed["call_id"]
+    assert retry["retry_of"] == failed["call_id"]
+    assert retry["call_id"] == answered["call_id"] and retry["attempt"] == 2
+    assert retry["backoff_ms"] == 2000
+    assert answered["status"] == "ok"
+
+
+def test_the_abort_of_an_unencodable_reply_assembles_and_names_the_failed_call(
+    tmp_path: Path,
+) -> None:
+    """S21: the abort T2c could not render is renderable now.
+
+    The failure is recorded against the call that asked for the unencodable arguments, so `error.of`
+    resolves; `load_trace` refusing this document would be the defect this unit exists to close.
+    """
+    refused = ToolRequest(call_id="c-bad", tool=READ_TOOL, arguments={"tags": {"a", "b"}})
+    backend = Scripted(Reply(usage=3, tool_requests=(refused,)))
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    production = produce(
+        backend=backend,
+        caps=Caps(max_steps=8, max_tokens=1000),
+        session=SESSION,
+        corpus_root=CORPUS,
+        out=out,
+        k=1,
+    )
+
+    steps = load_trace(out).document["steps"]
+    assert production.stop_reason == "logic_failure"
+    assert [step["step_type"] for step in steps][-2:] == ["tool_call", "error"]
+    assert steps[-1]["of"] == "c-bad"
+    assert steps[-2]["call_id"] == "c-bad" and steps[-2]["status"] == "error"
+    assert "args" not in steps[-2]
+
+
+def test_the_retrieval_is_lexical_and_declares_that_it_is() -> None:
+    """S23: no vector score was computed, and the trace does not pretend otherwise.
+
+    `returns[]` requires `vector`, so the honest value is the one the ranking used: zero, with
+    `strategy` naming the lexical method that did the work (L2 refused to widen `embed.py`).
+    """
+    documents = corpus()
+
+    retrieval = retrieve(
+        [chunk for document in documents for chunk in document.chunks],
+        "late delivery policy",
+        k=2,
+        retrieval_id="s5-r1",
+    )
+
+    assert isinstance(retrieval, Retrieval)
+    assert retrieval.strategy == "lexical:tf-idf"
+    assert 0 < len(retrieval.returns) <= 2
+    assert [entry["rank"] for entry in retrieval.returns] == list(
+        range(1, len(retrieval.returns) + 1)
+    )
+    assert all(entry["vector"] == 0.0 for entry in retrieval.returns)
+    assert all(entry["score"] == entry["lexical"] for entry in retrieval.returns)
+    scores = [entry["score"] for entry in retrieval.returns]
+    assert scores == sorted(scores, reverse=True)
+    assert all(entry["text_sha256"].startswith("sha256:") for entry in retrieval.returns)
+
+
+def test_a_personal_datum_in_the_reply_writes_nothing_at_all(tmp_path: Path) -> None:
+    """S24/S9: the abort names a path, and leaves no file and no directory behind.
+
+    Redaction has no meaning for a personal datum — it cannot be un-leaked from a repository — so the
+    only safe outcome is refusing to write, and a refusal that leaves a half-written trace is not one.
+    """
+    backend = Scripted(Reply(text="reply to ana@example.com about the refund", usage=4))
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    with pytest.raises(SanitizationError) as raised:
+        produce(
+            backend=backend,
+            caps=Caps(max_steps=8, max_tokens=1000),
+            session=SESSION,
+            corpus_root=CORPUS,
+            out=out,
+            k=1,
+        )
+
+    message = str(raised.value)
+    assert message and "ana@example.com" not in message
+    assert not out.exists()
+    assert not (tmp_path / "live").exists()
+
+
