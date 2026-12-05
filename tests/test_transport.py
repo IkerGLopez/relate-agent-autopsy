@@ -483,6 +483,29 @@ def test_an_unreadable_retry_after_is_not_a_delay(stand_in: Any) -> None:
     assert raised.value.retry_after_ms is None
 
 
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_refusal_after_the_run_started_is_a_recorded_logic_failure(
+    stand_in: Any, status: int
+) -> None:
+    """S17/§V: the same status is a configuration fact only before anything ran.
+
+    `call_model` cannot tell the first request from the fifth, so it raises `LiveConfigError` for a
+    refused credential or a model the provider does not serve. Out of `Backend.next_step` that class
+    is not a `BackendFailure`, so `run` records no step and no stop reason and the whole in-memory
+    record of a run that already spent turns disappears — the invisible attempt §V forbids. The
+    backend therefore reports it as the logic failure it is: retried never, recorded always.
+    """
+    _, base_url = stand_in(status=status, payload={"error": {"message": "no such model"}})
+    backend = LiveBackend(settings_at(base_url))
+    turn = Turn(number=2, max_tokens=10, messages=({"role": "user", "content": "and now?"},))
+
+    with pytest.raises(LogicFailure) as raised:
+        backend.next_step(turn)
+
+    assert raised.value.kind == "impossible_state"
+    assert str(status) in str(raised.value)
+
+
 @pytest.mark.parametrize("status", [500, 502, 503])
 def test_http_5xx_is_a_transient_provider_error(stand_in: Any, status: int) -> None:
     _, base_url = stand_in(status=status, payload={"error": {"message": "upstream is unwell"}})

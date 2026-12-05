@@ -588,14 +588,18 @@ def _write_all(
     the outcome :class:`ProducerError` exists to prevent.
     """
     directory = target.parent / session_id
-    made_directory = False
+    # The trace's own parent is created whatever the run produced: a run that never got an answer
+    # has no sidecar, and it is exactly the run a forensic producer exists to record, so it may not
+    # be lost to a missing output directory in a fresh clone (`.gitignore` keeps the directory
+    # untracked, so it really is absent the first time).
+    created: list[Path] = []
+    for parent in (target.parent, directory if sidecars else None):
+        if parent is None or parent.exists():
+            continue
+        parent.mkdir(parents=True)
+        created.append(parent)
     written: list[Path] = []
     try:
-        # Only when there is a sidecar to put in it: a run that produced no model text needs no
-        # directory, and an empty one would be a place a reader expects evidence to be.
-        if sidecars and not directory.exists():
-            directory.mkdir(parents=True)
-            made_directory = True
         for name in sorted(sidecars):
             path = directory / name
             _write_atomically(path, sidecars[name])
@@ -607,8 +611,8 @@ def _write_all(
     except OSError as error:
         for path in reversed(written):
             _discard(path)
-        if made_directory:
-            _discard(directory)
+        for path in reversed(created):
+            _discard(path)
         raise ProducerError(
             f"{target}: the trace could not be written ({error}); "
             "nothing this run created was left behind"

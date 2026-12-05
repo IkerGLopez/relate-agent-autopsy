@@ -445,7 +445,18 @@ class LiveBackend:
             # Only when the turn declares a surface: a request that offers no tool must not say it
             # offers an empty one, because those are different statements to a provider.
             payload["tools"] = [copy.deepcopy(dict(tool)) for tool in turn.tools]
-        return _reply(call_model(self.settings, payload, timeout=self.timeout))
+        try:
+            answer = call_model(self.settings, payload, timeout=self.timeout)
+        except LiveConfigError as error:
+            # A 401/403/404 is a configuration fact only while nothing has run. `call_model` cannot
+            # tell the first request from the fifth, and out of `next_step` this class is not a
+            # `BackendFailure`, so `run` would record no step and no stop reason and the record of
+            # every turn that already answered would vanish — the invisible attempt §V forbids. It
+            # leaves as the logic failure it is: never retried, always recorded (S17, §V).
+            raise LogicFailure(
+                "impossible_state", f"the provider refused a call this run had already made: {error}"
+            ) from error
+        return _reply(answer)
 
 
 def _reply(answer: Mapping[str, Any]) -> Reply:

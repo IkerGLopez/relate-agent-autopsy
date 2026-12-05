@@ -175,6 +175,45 @@ def test_a_failed_then_retried_model_attempt_assembles_into_the_retry_shape(
     assert answered["status"] == "ok"
 
 
+def test_a_run_that_never_got_an_answer_still_writes_its_trace(tmp_path: Path) -> None:
+    """S24: a run with no model text has no sidecar, and its trace is still written.
+
+    The run a forensic producer exists to capture is exactly the one where the provider never
+    answered: a timeout storm that spends the retry budget. It produces no sidecar, and the output
+    directory of a fresh clone does not exist, so the trace's own parent has to be created for it —
+    otherwise the assembled, sanitized record is thrown away by a `FileNotFoundError`.
+    """
+    backend = Scripted(
+        TransientFailure("timeout", "no reply"),
+        TransientFailure("timeout", "no reply"),
+    )
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    production = produce(
+        backend=backend,
+        caps=Caps(max_steps=6, max_tokens=100, max_retries=1),
+        session=SESSION,
+        corpus_root=CORPUS,
+        out=out,
+        k=1,
+        sleep=lambda seconds: None,
+    )
+
+    assert production.stop_reason == "transient_failure_exhausted"
+    assert production.sidecars == ()
+    trace = load_trace(out)
+    assert [step["step_type"] for step in trace.document["steps"]] == [
+        "retrieve",
+        "tool_call",
+        "error",
+        "retry",
+        "tool_call",
+        "error",
+    ]
+    # No model text means no session directory: an empty one is a place a reader expects evidence.
+    assert not (out.parent / SESSION.session_id).exists()
+
+
 def test_the_abort_of_an_unencodable_reply_assembles_and_names_the_failed_call(
     tmp_path: Path,
 ) -> None:
