@@ -9,6 +9,8 @@ model, the committed corpus is the documents, and the sanitizer's refusal is ass
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +28,7 @@ from autopsy.record import (
     produce,
     retrieve,
 )
-from autopsy.sanitize import SanitizationError
+from autopsy.sanitize import SanitizationError, require_clean
 from autopsy.traces import load_trace, load_traces
 from tests.support import renamed_session, sample_trace_document, write_trace
 
@@ -176,6 +178,133 @@ def test_a_failed_then_retried_model_attempt_assembles_into_the_retry_shape(
     assert answered["status"] == "ok"
 
 
+#: The shape `gemini-3.5-flash` answered with: a 15-digit run, which the card rule of
+#: `sanitize.py:50` refuses as a personal datum whenever it reaches a recorded field verbatim (L15).
+CARD_SHAPED_CALL_ID = "482913746501928"
+
+
+def test_a_card_shaped_provider_call_id_is_scoped_to_its_session(tmp_path: Path) -> None:
+    """S2/S9: a provider identifier is not the record's identifier, so the wall does not move.
+
+    The run that L15 measured assembled fine and was then refused as `personal-shaped value (card)`,
+    so that provider could produce no trace at all. The producer now records its own session-scoped
+    ids, numbered in the order it writes the steps, and the provider's digit run never appears in
+    the document: `require_clean` has nothing to refuse and the sanitizer's rules are untouched.
+    """
+    documents = corpus()
+    read = ToolRequest(
+        call_id=CARD_SHAPED_CALL_ID,
+        tool=READ_TOOL,
+        arguments={"doc_id": documents[0].doc_id},
+    )
+    backend = Scripted(Reply(usage=7, tool_requests=(read,)), Reply(text="thirty days", usage=5))
+    out = tmp_path / "live" / "google-gemini-3.5-flash-2026-12-05.json"
+    session = Session(
+        session_id="s7",
+        title="A live run",
+        started_at="2026-12-05T10:00:00Z",
+        model="google:gemini-3.5-flash",
+        trace_path="live/google-gemini-3.5-flash-2026-12-05.json",
+        task_id="t5",
+        prompt="What is the refund window for a late delivery?",
+        created_at="2026-12-05T09:59:00Z",
+    )
+
+    produce(
+        backend=backend,
+        caps=Caps(max_steps=8, max_tokens=1000),
+        session=session,
+        corpus_root=CORPUS,
+        out=out,
+        k=3,
+    )
+
+    document = load_trace(out).document
+    steps = document["steps"]
+    # The first turn's attempt, the local tool call it asked for, then the second turn's attempt.
+    assert [step["call_id"] for step in steps if "call_id" in step] == ["s7-tc1", "s7-tc2", "s7-tc3"]
+    assert steps[3]["tool"] == READ_TOOL and steps[3]["call_id"] == "s7-tc2"
+    assert CARD_SHAPED_CALL_ID not in json.dumps(document)
+    require_clean(document)
+
+
+def test_a_retry_names_recorded_call_ids_and_never_the_loops_own(tmp_path: Path) -> None:
+    """S20: the reference moves with the id instead of being dropped when the id changes.
+
+    `traces.py` resolves `retry_of` against a failed `tool_call` and `retry.call_id` against the call
+    it retried into, so the loop's `model-<turn>a<attempt>` cannot simply be renamed: both ends of
+    the reference have to name the ids the producer wrote down.
+    """
+    backend = Scripted(
+        TransientFailure("rate_limit", "429 from the provider", retry_after_ms=2000),
+        Reply(text="paid, thirty days", usage=9),
+    )
+    out = tmp_path / "live" / "groq-test-model-2026-12-05.json"
+
+    produce(
+        backend=backend,
+        caps=Caps(max_steps=8, max_tokens=1000, max_retries=1),
+        session=SESSION,
+        corpus_root=CORPUS,
+        out=out,
+        k=3,
+        sleep=lambda seconds: None,
+    )
+
+    document = load_trace(out).document
+    steps = document["steps"]
+    assert [step["step_type"] for step in steps] == [
+        "retrieve",
+        "tool_call",
+        "error",
+        "retry",
+        "tool_call",
+        "model_call",
+    ]
+    failed, error, retry, answered = steps[1], steps[2], steps[3], steps[4]
+    assert failed["call_id"] == "s5-tc1"
+    assert error["of"] == failed["call_id"]
+    assert retry["retry_of"] == failed["call_id"]
+    assert retry["call_id"] == answered["call_id"] == "s5-tc2"
+    assert "model-1a1" not in json.dumps(document)
+
+
+def test_two_sessions_never_emit_the_same_recorded_call_id(tmp_path: Path) -> None:
+    """T5: a recorded call id is scoped by its session, so two live traces can be built together.
+
+    Two runs that answered with the same provider call id used to collide on it — and on the loop's
+    `model-1a1` for their attempts — which is the second half of L15: the graph builder refused the
+    second `ToolCall`. The producer's own numbering keeps the two records apart.
+    """
+
+    def recorded(session_id: str, name: str) -> list[str]:
+        documents = corpus()
+        read = ToolRequest(
+            call_id="call-1", tool=READ_TOOL, arguments={"doc_id": documents[0].doc_id}
+        )
+        backend = Scripted(
+            Reply(usage=7, tool_requests=(read,)), Reply(text="thirty days", usage=5)
+        )
+        out = tmp_path / "live" / name
+        produce(
+            backend=backend,
+            caps=Caps(max_steps=8, max_tokens=1000),
+            session=replace(SESSION, session_id=session_id, trace_path=f"live/{name}"),
+            corpus_root=CORPUS,
+            out=out,
+            k=3,
+        )
+        steps = load_trace(out).document["steps"]
+        return [str(step["call_id"]) for step in steps if "call_id" in step]
+
+    first = recorded("s5", "groq-test-model-2026-12-05.json")
+    second = recorded("s6", "google-gemini-3.5-flash-2026-12-05.json")
+
+    assert first == ["s5-tc1", "s5-tc2", "s5-tc3"]
+    assert second == ["s6-tc1", "s6-tc2", "s6-tc3"]
+    assert set(first).isdisjoint(second)
+
+
 def test_a_run_that_never_got_an_answer_still_writes_its_trace(tmp_path: Path) -> None:
     """S24: a run with no model text has no sidecar, and its trace is still written.
 
@@ -239,8 +368,8 @@ def test_the_abort_of_an_unencodable_reply_assembles_and_names_the_failed_call(
     steps = load_trace(out).document["steps"]
     assert production.stop_reason == "logic_failure"
     assert [step["step_type"] for step in steps][-2:] == ["tool_call", "error"]
-    assert steps[-1]["of"] == "c-bad"
-    assert steps[-2]["call_id"] == "c-bad" and steps[-2]["status"] == "error"
+    assert steps[-2]["call_id"] == "s5-tc2" and steps[-2]["status"] == "error"
+    assert steps[-1]["of"] == steps[-2]["call_id"]
     assert "args" not in steps[-2]
 
 

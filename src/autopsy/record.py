@@ -5,7 +5,7 @@ wire, and neither of them knows what a trace is. The producer is the seam that t
 one document — the retrieval the run issued, every attempt it made, the model's own text as a
 sidecar — and then takes the sanitizer's verdict before a single byte reaches the disk (S9, S24).
 
-The three decisions worth stating here, because each one is forced rather than chosen:
+The four decisions worth stating here, because each one is forced rather than chosen:
 
 * **A provider attempt is a ``tool_call``** (S20). The contract has no step type for an attempt: a
   ``model_call`` requires an ``output_ref`` and a failed call has no output, while ``retry`` and
@@ -22,6 +22,13 @@ The three decisions worth stating here, because each one is forced rather than c
   :class:`autopsy.sanitize.SanitizationError` raised with **nothing** on the disk — not the trace,
   not a sidecar, not an empty directory. A personal datum cannot be un-leaked from a repository, so
   refusing to write is the only safe outcome.
+* **The producer owns every ``call_id`` it records** (T5). Each id is ``<session_id>-tc<n>``,
+  numbered in the order the steps are written, for a provider attempt and a local tool call alike.
+  The provider's own identifier is not meant to reach the record: two live sessions wrote the same
+  ``model-1a1``, so two traces could not be built together, and an id that is a run of 13 to 19
+  digits was refused by the card rule as a personal datum (L15, ``sanitize.py:50``). The steps that
+  name another call — ``retry.retry_of``, ``retry.call_id`` and ``error.of`` — are translated
+  through the same map, so every reference still resolves where ``traces.py`` looks for it.
 
 The trace lands where ``autopsy.build`` looks for a session's output text: the sidecars go under
 ``<out.parent>/<session_id>/`` and ``output_ref`` is their file name, because ``graph.py``'s
@@ -270,6 +277,11 @@ def assemble(
     predecessor, since ``traces.py`` requires non-decreasing ``at`` and a fabricated sequence is the
     alternative S22 refuses.
 
+    ``call_id`` is this function's own assignment, never the loop's: the ids are numbered in the
+    order the steps are written and scoped by the session (T5), and a step that names another call
+    is translated through the same map. What the provider called a call and what the loop counted it
+    as are two identities for one call, and neither is the identity a reader compares across files.
+
     ``context_chunk_ids`` is the context at that turn, computed from the record: the retrieved
     chunks, plus every chunk of a document a successful ``read_document`` revealed before it. That
     is what the model could actually see, so ``READ`` and ``INFLUENCED`` rest on evidence rather
@@ -283,6 +295,34 @@ def assemble(
     steps: list[dict[str, Any]] = []
     sidecars: dict[str, str] = {}
     previous_at: str | None = None
+
+    # T5/L15: the producer owns every `call_id` it records. The provider's own id and the loop's
+    # `model-<turn>a<attempt>` identify a call inside the loop, not inside a trace: two live sessions
+    # wrote the same `model-1a1`, so two traces could not be built together, and an id that is a run
+    # of 13 to 19 digits was refused by the card rule (`sanitize.py:50`) as a personal datum.
+    # Numbering follows the order these steps are written, so the ids a reader sees are the ids this
+    # function emitted. A source the loop repeats keeps its first recorded id; nothing is renumbered
+    # after the fact.
+    recorded_ids: dict[str, str] = {}
+    for known in result.steps:
+        if known.step_type not in ("model_call", "tool_call"):
+            continue
+        source = str(known.fields["call_id"])
+        if source not in recorded_ids:
+            recorded_ids[source] = f"{session.session_id}-tc{len(recorded_ids) + 1}"
+
+    def recorded(source: object, ref: str) -> str:
+        """The id this record wrote down for the call the loop knew as ``source`` (T5).
+
+        A reference that names no recorded call is a record this function cannot write honestly, so
+        it raises :class:`ProducerError` naming the step instead of a bare ``KeyError``.
+        """
+        try:
+            return recorded_ids[str(source)]
+        except KeyError:
+            raise ProducerError(
+                f"step {ref!r} names {source!r}, which no recorded call carries"
+            ) from None
 
     def emit(step_type: str, fields: Mapping[str, Any], at: str) -> dict[str, Any]:
         nonlocal previous_at
@@ -317,7 +357,7 @@ def assemble(
 
         if kind == "model_call":
             status = fields.get("status")
-            call_id = str(fields["call_id"])
+            call_id = recorded(fields["call_id"], step.ref)
             attempt = int(fields.get("attempt", 1))
             if status == "ok":
                 turn = int(fields["turn"])
@@ -371,7 +411,7 @@ def assemble(
 
         elif kind == "tool_call":
             mapped: dict[str, Any] = {
-                "call_id": str(fields["call_id"]),
+                "call_id": recorded(fields["call_id"], step.ref),
                 "tool": str(fields["tool"]),
                 "attempt": int(fields.get("attempt", 1)),
                 "status": str(fields["status"]),
@@ -397,13 +437,14 @@ def assemble(
                     visible.extend(chunk.chunk_id for chunk in document.chunks)
 
         elif kind == "retry":
-            # `retry_of` needs no remapping: every attempt is a `tool_call` carrying that
-            # `call_id`, so the reference resolves in the document as it stood in the loop.
+            # Both ends are other recorded calls (T5): `retry_of` the failed attempt, `call_id` the
+            # attempt it retried into, which is written after this step. Translating them here is
+            # what keeps `traces.py`'s resolution — a failed `tool_call`, attempt + 1 — intact.
             emit(
                 "retry",
                 {
-                    "retry_of": fields["retry_of"],
-                    "call_id": fields["call_id"],
+                    "retry_of": recorded(fields["retry_of"], step.ref),
+                    "call_id": recorded(fields["call_id"], step.ref),
                     "attempt": int(fields["attempt"]),
                     "backoff_ms": int(fields["backoff_ms"]),
                 },
@@ -414,7 +455,7 @@ def assemble(
             emit(
                 "error",
                 {
-                    "of": fields["of"],
+                    "of": recorded(fields["of"], step.ref),
                     "error_kind": fields["error_kind"],
                     "error_message": fields["error_message"],
                 },
