@@ -202,6 +202,8 @@ nothing.
   §8, never inside `README.md`'s reproduction path. The `openai` row is exercised by nobody and is
   declared that way. | S4, S5, S8, S11, S15 | parent | no commit (evidence only) |
 | T4 | Correct every current-state claim that moved, per S13, and record the run in `PLAN.md` §8 as L21 with the reversal of OW17 argued and its status changed, and §5 row IV narrowed to what was measured. | S13 | parent | `docs(m7): record the live path as an optional producer` |
+| T5 | The card heuristic meets a provider identifier, opened by the human author's choice of **option 3** of the Google row (L16). L15 measured both halves: `gemini-3.5-flash`'s `call_id` is refused as `personal-shaped value (card)`, so that provider can produce no trace at all, and two live traces cannot be built together because a call id is not session-scoped. Two resolutions are on the table and only one is taken: **scope every recorded `call_id` with its session** (`s7-<provider id>`), which removes the false positive without touching the wall §2 VI rests on and closes the collision in the same change; or **exempt identifier-shaped fields from the card rule** in `sanitize.py`, which loosens that wall and is risk item 2. The tests must prove whichever is chosen: a trace whose provider ids are 13–19 digit runs is written
+and validates, two live traces build together, and no credential or personal datum reaches a file. | S2, S9, S10, S11, L15's measurement | parent | `af39b7f` |
 
 T1 and T2 are separate units because T2 is useless without T1 and T1 is provable without a key; they
 are dependent, so they are sequential and never parallel. T3 depends on T2 and on the human author's
@@ -232,7 +234,9 @@ Evidence gathered with the runs, each measured rather than assumed:
 - **Sanitizer verdict.** `{"version": 1, "sanitized": true}` on the two traces that were written; the
   third aborted with the offending paths on stderr. The card pattern is
   `(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)` (`sanitize.py:50`), so a provider whose tool-call id is a run of
-  13 or more digits cannot produce a trace under this gate. Named as a limitation, not repaired here:
+  13 to 19 digits cannot produce a trace under this gate — and a longer run escapes it, which the
+  independent verifier measured (`12` no card, `13` yes, `19` yes, `20` no, `25` no: the lookbehind
+  and `(?!\d)` reject a longer run). Named as a limitation, not repaired here:
   narrowing the pattern or rescoping the id is a decision with its own tests, and S9 keeps the abort.
 - **Secret scan.** `grep -riE '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/live/` returns exactly
   four lines, all of them `"result_summary": "turn N: M tokens"`. No credential, no address.
@@ -285,6 +289,36 @@ Evidence gathered with the runs, each measured rather than assumed:
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L17 (2026-12-05)** — T5 landed as `af39b7f` and the card heuristic no longer meets an identifier.
+  The resolution taken is the one that leaves the wall alone: `record.assemble` now owns every
+  `call_id` it writes — `<session_id>-tc<n>`, numbered in the order the steps are emitted, for a
+  provider attempt and a local tool call alike — and translates `retry.retry_of`, `retry.call_id` and
+  `error.of` through the same map, so `traces.py`'s resolution is untouched. That is the shape the
+  committed traces already ship (`s1-tc1`, `s3-tc1`, `s3-tc2`), and the provider's bytes stop
+  reaching the field at all, so `sanitize.py` was not touched and risk item 2 never applied. Three
+  tests, each with a RED observed against the base module: the card-shaped id now writes
+  `s5-tc1` where the base refused the document (`steps[3].call_id: personal-shaped value (card)`),
+  `retry_of` names a recorded call where the base wrote `model-1a1`, and two sessions never emit the
+  same id where the base emitted `model-1a1` twice. `uv run pytest -q` is **331 passed** (was 328).
+  Two halves stay named rather than fixed. First, `agent.py:306` builds the loop's id and its
+  malformed-step message embeds `tool call {call_id}`, so a digit-run id could still reach the
+  sanitizer through `error_message` on a logic abort; `agent.py` is outside T5's surface and the
+  repair belongs with whoever next owns that message. Second, two live traces still meet the
+  `Task.created_at` disagreement, so what T5 proves is disjoint ids, not a joint build.
+  Two corrections from the independent verifier of T2e are folded in here, because both were mine:
+  the id is built in `agent.py`, not in `record.py` (which copies it verbatim), and the card rule
+  matches **13 to 19** digits, not "13 or more" — measured, `12` no card, `13` yes, `19` yes, `20` no,
+  `25` no, since the lookbehind and `(?!\d)` reject a longer run. The T3 record above says so now, and
+  so does the producer's own docstring. Still open from that verifier and not acted on: its two
+  durable probes for `tests/test_transport.py` covering all four provider rows and the `LiveBackend`
+  path, which would close S7's "exercised by nobody" gap in a unit of their own.
+- **L16 (2026-12-05)** — The human author chose **option 3** of the Google row, verbatim: *"Opción 3."*,
+  after the three resolutions were put to them: leave the refusal as T3's result and move to T4, spend
+  one more free-tier run on `gemini-3.5-flash-lite`, or open the card-pattern question as its own unit
+  with its own tests. So T5 exists, T3 closes with **two traces and one documented refusal**, and the
+  repair is neither a retry nor a quiet loosening: it starts from a measured cause (L15) and has to
+  prove, with tests, that a provider whose call ids are long digit runs can produce a trace without the
+  sanitizer's wall moving — or, if it moves, that the move is the smaller risk and says so.
 - **L15 (2026-12-05)** — T3's pre-flight killed the first real run before it started, and the cause was
   mine, not a provider's: `call_model` sent `Authorization` and `Content-Type` and no `User-Agent`, so
   every request went out as `Python-urllib/3.12`. Groq's edge answers that agent with `403` and
