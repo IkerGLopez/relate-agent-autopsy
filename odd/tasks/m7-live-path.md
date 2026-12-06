@@ -203,7 +203,11 @@ nothing.
   declared that way. | S4, S5, S8, S11, S15 | parent | no commit (evidence only) |
 | T4 | Correct every current-state claim that moved, per S13, and record the run in `PLAN.md` §8 as L21 with the reversal of OW17 argued and its status changed, and §5 row IV narrowed to what was measured. | S13 | parent | `docs(m7): record the live path as an optional producer` |
 | T5 | The card heuristic meets a provider identifier, opened by the human author's choice of **option 3** of the Google row (L16). L15 measured both halves: `gemini-3.5-flash`'s `call_id` is refused as `personal-shaped value (card)`, so that provider can produce no trace at all, and two live traces cannot be built together because a call id is not session-scoped. Two resolutions are on the table and only one is taken: **scope every recorded `call_id` with its session** (`s7-<provider id>`), which removes the false positive without touching the wall §2 VI rests on and closes the collision in the same change; or **exempt identifier-shaped fields from the card rule** in `sanitize.py`, which loosens that wall and is risk item 2. The tests must prove whichever is chosen: a trace whose provider ids are 13–19 digit runs is written
-and validates, two live traces build together, and no credential or personal datum reaches a file. | S2, S9, S10, S11, L15's measurement | parent | `af39b7f` |
+and validates, two live traces emit disjoint call ids, and no credential or personal datum reaches a
+file. A **joint** build of two live traces stays out of scope even though L15 measured it: it meets
+the graph builder's own identity rule (`Task 't1'` disagreeing on `created_at`), and repairing it means
+deciding what a `Task`'s creation instant means for two independent sessions of the same task — a
+design decision of its own, named in L17 and left open rather than absorbed here. | S2, S9, S10, S11, L15's measurement | parent | `af39b7f` |
 
 T1 and T2 are separate units because T2 is useless without T1 and T1 is provable without a key; they
 are dependent, so they are sequential and never parallel. T3 depends on T2 and on the human author's
