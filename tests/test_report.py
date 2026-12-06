@@ -263,6 +263,26 @@ def test_the_unverified_section_does_not_call_the_viewer_out_of_scope(
     assert "readability" in viewer[0]
 
 
+def test_the_unverified_section_does_not_call_the_live_path_absent(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # M7 built the live path (`PLAN.md` §4 OW17, `odd/tasks/m7-live-path.md` T3): three providers
+    # produced a trace, so "does not exist in this scope" stopped being true the day the first run
+    # wrote one. What survives is narrower and must be named rather than dropped: no live trace is
+    # committed (S6), so its evidence lives in that document, and two live sessions cannot be built
+    # together because `Task 't1'` disagrees on `created_at` (L17).
+    _require_binary()
+
+    _, out, _ = _demo(capsys)
+
+    unverified = out.split("## Unverified", 1)[1]
+    live = [line for line in unverified.splitlines() if line.startswith("- Live path:")]
+    assert len(live) == 1
+    assert "does not exist" not in live[0]
+    assert "optional producer" in live[0]
+    assert "created_at" in live[0]
+
+
 def test_the_unverified_section_no_longer_calls_the_abort_half_undemonstrated(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
