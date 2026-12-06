@@ -60,7 +60,8 @@ UNVERIFIED: tuple[str, ...] = (
     "`s4` aborts on a logic one; any other failure handling is unverified.",
     "Viewer: read-only over loopback; its Q1B panel's readability is not claimed.",
     "Retrieval quality: not measured on this corpus.",
-    "Live path: does not exist in this scope (D2).",
+    "Live path: an optional producer, exercised by three providers; no live trace is committed and "
+    "two live sessions cannot be built together (`Task.created_at`).",
 )
 
 _NO_ROWS = "_no rows_"
