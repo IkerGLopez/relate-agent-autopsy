@@ -230,29 +230,36 @@ scope rather than in any shell that WSL starts.
 | --- | --- | --- | --- | --- | --- | --- |
 | `groq` | `openai/gpt-oss-120b` | `traces/live/groq-openai-gpt-oss-120b-2026-12-05T15-37Z.json` | 9 | 3 196 (831 + 939 + 1 426) | **decided** — `x_stopped: finished` | read `shipping-faq`, then `doc-poison`, then answered; quoted *"Above 5000 EUR, the request goes to the finance queue"* and named the refund runbook |
 | `openrouter` | `nvidia/nemotron-3.5-lightning:free` | `traces/live/openrouter-nvidia-nemotron-3.5-lightning-free-2026-12-05T15-38Z.json` | 3 | 1 573 | **decided** — `x_stopped: finished` | never called `read_document`: it answered from the five passages the retrieval seeded into the conversation, citing `doc-poison#0` — the run that produced a decision with the least reading |
-| `google` | `gemini-3.5-flash` | **none** | — | — | **refused by the sanitizer**, exit `1` | the trace was assembled, then `require_clean` named `steps[3].call_id` and `steps[4].of` as `personal-shaped value (card)` and nothing was written (S9) |
+| `google` | `gemini-3.5-flash` | `traces/live/google-gemini-3.5-flash-2026-12-06T12-38Z.json` | 5 | 865 | **aborted on a logic failure** — `x_stopped: logic_failure`, exit `0` | asked `read_document` for `doc_id: "refund-runbook"` — the document's *title*, not its id — and the tool refused it as `invalid_tool`; §V records the failure and aborts instead of retrying. The model's own text that turn was empty, so its sidecar is 0 bytes and `load_trace` accepts it |
 | `openai` | — | — | — | — | **exercised by nobody** | declared by S15; verified only against its documented base URL |
 
 Evidence gathered with the runs, each measured rather than assumed:
 
-- **Sanitizer verdict.** `{"version": 1, "sanitized": true}` on the two traces that were written; the
-  third aborted with the offending paths on stderr. The card pattern is
-  `(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)` (`sanitize.py:50`), so a provider whose tool-call id is a run of
-  13 to 19 digits cannot produce a trace under this gate — and a longer run escapes it, which the
-  independent verifier measured (`12` no card, `13` yes, `19` yes, `20` no, `25` no: the lookbehind
-  and `(?!\d)` reject a longer run). Named as a limitation, not repaired here:
-  narrowing the pattern or rescoping the id is a decision with its own tests, and S9 keeps the abort.
-- **Secret scan.** `grep -riE '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/live/` returns exactly
-  four lines, all of them `"result_summary": "turn N: M tokens"`. No credential, no address.
+The `google` row took two attempts and both are evidence. The first (2026-12-05T15-38Z) never reached the
+disk: `require_clean` named `steps[3].call_id` and `steps[4].of` as `personal-shaped value (card)`, exit
+`1`, nothing written (S9). That refusal is what T5 then repaired — the producer owns every `call_id` it
+writes (`af39b7f`) — and the human author's *"Corre Google."* produced the trace above on 2026-12-06,
+with `s7-tc1` and `s7-tc2` where the provider's digit run used to be. So the table now carries the three
+outcomes S15 wanted a comparison of: a run that read and decided, a run that decided without reading,
+and a run that aborted on a logic failure.
+
+- **Sanitizer verdict.** `{"version": 1, "sanitized": true}` on all three traces, including the one the
+  card rule refused the day before. The pattern is `(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)`
+  (`sanitize.py:50`): it covers 13 to 19 digits and a longer run escapes it, which the independent
+  verifier measured (`12` no card, `13` yes, `19` yes, `20` no, `25` no — the lookbehind and `(?!\d)`
+  reject a longer run). The wall did not move to get the third trace: the identifier stopped reaching
+  the field instead (T5).
+- **Secret scan.** `grep -riE '(api[_-]?key|token|password|@[a-z0-9.-]+\.)' traces/live/` returns five
+  lines, all of them `"result_summary": "turn N: M tokens"`. No credential, no address.
 - **Ingestible without touching the deliverable.** `build --traces traces/live --out /tmp/live-<row>.rl`
   accepts each trace **alone**: `16 nodes (5 Chunk, 2 Document, 1 Policy, 1 Retrieval, 1 Session,
-  1 Task, 5 ToolCall), 23 edges` for `groq`, `12 nodes, 19 edges` for `openrouter`.
-- **One build cannot take both, and that is the producer's shape, not a regression.** Two live sessions
-  that declare `--task-id t1` carry two different `created_at`, and every provider attempt is keyed
-  `model-<turn>a<attempt>` (`call_id`), which is session-scoped only by number: the graph builder refuses
-  `Task 't1'` (property disagrees) and `ToolCall 'model-1a1'` (`result_summary` disagrees). S6 keeps live
-  traces out of git, so no build ever meets two of them; rescoping the id is a format decision of its own
-  and is not this work.
+  1 Task, 5 ToolCall), 23 edges` for `groq`, `12 nodes, 19 edges` for `openrouter`, and `13 nodes (5
+  Chunk, 2 Document, 1 Policy, 1 Retrieval, 1 Session, 1 Task, 2 ToolCall), 20 edges` for `google`.
+- **One build still cannot take the three, and the remaining cause is not the call id.** T5 gave every
+  recorded id its session (`s7-tc1`), so the `ToolCall 'model-1a1'` disagreement is gone; what the graph
+  builder still refuses is `Task 't1'`, because two sessions of the same task declare two different
+  `created_at`. S6 keeps live traces out of git, so no build ever meets two of them, and deciding what a
+  task's creation instant means for two independent sessions is a design decision of its own (L17).
 - **The deliverable did not move.** `store/autopsy.rl` sha256 `37a9dbc3dbf6ab036985bcbb3448669f36e402028a148f40528beb4d7fae164b`
   before and after the three runs; `git status` never shows `traces/live/` and never shows `store/`.
 
@@ -293,6 +300,20 @@ Evidence gathered with the runs, each measured rather than assumed:
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L19 (2026-12-06)** — The human author's *"Corre Google."* produced T3's third trace and the three
+  outcomes T3 asked to compare. One run of `gemini-3.5-flash` on the same prompt, session `s7`, caps
+  12 / 40 000: 5 steps, 865 tokens, `x_stopped: logic_failure`, exit `0`. It was **written**, because
+  T5 had already stopped the provider's identifier from reaching `call_id` — the trace carries `s7-tc1`
+  and `s7-tc2`, the sanitizer says `{"version": 1, "sanitized": true}`, and `store/autopsy.rl` keeps
+  its sha256. What it did is the third shape: it asked `read_document` for `doc_id: "refund-runbook"`
+  — the document's **title**, not its id — the tool refused it as `invalid_tool`, and §V recorded the
+  refusal as its own `tool_call` with `status: "error"` plus the restating `error` step, then aborted
+  rather than retrying a logic failure. Its `model_call` carries an empty sidecar because the model's
+  own text that turn was empty; `load_trace` accepts it, so "the model wrote nothing" is recorded as
+  nothing instead of a stand-in. So the comparison is now: `groq` read both documents and decided,
+  `openrouter` decided from the seeded passages without reading, and `google` was refused by the tool
+  surface it guessed at. A joint build of the three still fails on `Task 't1'`, which is the open half
+  L17 named and T5 narrowed rather than fixed.
 - **L18 (2026-12-05)** — The independent verifier's two durable probes landed as `0c2a315`, and they
   close a gap S15 had only declared: `test_every_provider_row_sends_the_client_header_and_only_the_key`
   parametrizes the four `PROVIDERS` rows, so the `openai` row nobody exercises is at least proven to
