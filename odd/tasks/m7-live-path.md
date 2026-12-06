@@ -300,6 +300,29 @@ and a run that aborted on a logic failure.
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L23 (2026-12-06)** — The shared-task collision T5 left open (L17) was opened as a design decision
+  and closed the same day as a **declared gap**, on the human author's choice of the third of three
+  options. Measured before deciding, not after: the four committed traces never share a task — `s1`
+  is `t1`, `s2` `t2`, `s3` `t3`, `s4` `t4`, each with its own `created_at` — so the collision is
+  reachable only by reusing `--task-id` across two live runs, and `traces.py:119-121` makes
+  `session.task.created_at` a required field, so a producer that stopped asserting it would be a
+  `trace_version` change, which S6 forbids.
+
+  The two rejected options are recorded with their reasons, because a future reader will otherwise
+  re-open them. **Making `Task.created_at` stop having to agree** — a declared exception in
+  `graph.py`'s identity rule — would weaken the rule the graph rests on for a case the repository
+  never produces, with no test but a synthetic one, and it could not be reviewed natively: every
+  `START` of this branch is refused with `lenses-invalid` before a lineage exists (three lens
+  selections tried, four, two and one). **A `--task-created-at` flag** on `record` would add command
+  surface for a problem its user does not know they have, and without the flag the collision
+  remains. So the item is a gap and not a silence: two live sessions of one task cannot be built
+  together, the graph builder names the disagreement, and the closure record carries it by name.
+
+  Nothing in the deliverable moved: `store/autopsy.rl` keeps its sha256
+  `37a9dbc3dbf6ab036985bcbb3448669f36e402028a148f40528beb4d7fae164b`, and this entry carries no
+  code, no test and no command. If shared tasks ever become a requirement, that is a change of model
+  —`DESIGN.md` §1.2 plus the identity rule plus a rebuild— and it needs its own milestone, not the
+  eve of a freeze.
 - **L19 (2026-12-06)** — The human author's *"Corre Google."* produced T3's third trace and the three
   outcomes T3 asked to compare. One run of `gemini-3.5-flash` on the same prompt, session `s7`, caps
   12 / 40 000: 5 steps, 865 tokens, `x_stopped: logic_failure`, exit `0`. It was **written**, because
