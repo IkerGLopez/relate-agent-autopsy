@@ -207,9 +207,11 @@ Stated here rather than left to be discovered:
   `odd/tasks/m7-live-path.md` and never in the bundle. Every command above still runs from the
   committed traces: no API key, no network, no live model. Retrieval quality stays unmeasured — no
   recall number, no NDCG, no comparison against a baseline — and no claim is made that the ranking is
-  good. Two things stay open and are named rather than dropped: two live sessions cannot be built
-  together, because `Task 't1'` disagrees on `created_at`, and the loop's own id still reaches the
-  malformed-step message (`agent.py:306`), so a digit run in it could reach the sanitizer.
+  good. One thing stays open and is named rather than dropped: two live sessions cannot be built
+  together, because `Task 't1'` disagrees on `created_at`. The id a provider picks for its calls
+  is not one of them: it stays in the recorded field, where the producer rewrites it to
+  `<session_id>-tc<n>`, and no message carries those bytes — so a provider that numbers its calls
+  with a long digit run can neither be refused by the sanitizer nor recorded under a foreign id.
 - **Principle V is shown for the two recorded failure shapes, and nothing beyond them.** Session 3
   records a failed call, its error and the retry, so the store shows one node per attempt. Session 4
   calls a tool the session does not have: the store records that failure (`status=error`,

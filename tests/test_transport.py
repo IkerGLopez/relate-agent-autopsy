@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -955,6 +956,41 @@ def test_tool_arguments_the_loop_cannot_carry_are_a_malformed_step(
 
     assert raised.value.kind == "malformed_step"
     assert not isinstance(raised.value, TransientFailure)
+
+
+def test_a_provider_id_that_looks_like_a_card_never_reaches_the_error_message(
+    stand_in: Any,
+) -> None:
+    """§2 VI: the provider's own `call_id` is a field of the record, never of a message.
+
+    `sanitize.py` refuses a 13-to-19 digit run as a personal-shaped value, and `record` rewrites
+    the recorded id (T5), so the id belongs to the field. A refusal that interpolates it would
+    make a provider that numbers its calls with a digit run unable to produce any trace.
+    """
+    payload = {
+        "choices": [
+            {
+                "message": {
+                    "content": "ok",
+                    "tool_calls": [
+                        {
+                            "id": "4111111111111111",
+                            "type": "function",
+                            "function": {"name": "read_document", "arguments": "soon"},
+                        }
+                    ],
+                }
+            }
+        ],
+        "usage": {"total_tokens": 3},
+    }
+    _, base_url = stand_in(payload=payload)
+
+    with pytest.raises(LogicFailure) as raised:
+        LiveBackend(settings_at(base_url)).next_step(a_turn())
+
+    assert raised.value.kind == "malformed_step"
+    assert re.search(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)", str(raised.value)) is None
 
 
 def test_the_backend_never_retries_a_failed_request(stand_in: Any) -> None:

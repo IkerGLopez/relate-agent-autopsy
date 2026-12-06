@@ -243,7 +243,8 @@ class _UnencodableArguments(LogicFailure):
 
     A logic failure, so the run aborts; private, because nothing outside this module records or
     classifies it. ``call_id`` is what lets :func:`run` name the offending call in the recorded
-    ``error`` step as well as in the message.
+    ``error`` step, so the producer can translate it to the id it writes (§2 VI); the message
+    names only the tool, because a provider chooses the id and those bytes never travel as prose.
     """
 
     def __init__(self, call_id: str, tool: str, reason: str) -> None:
@@ -251,7 +252,7 @@ class _UnencodableArguments(LogicFailure):
         self.tool = tool
         super().__init__(
             "malformed_step",
-            f"tool call {call_id} ({tool}) has arguments the wire cannot encode: {reason}",
+            f"a tool call to {tool} has arguments the wire cannot encode: {reason}",
         )
 
 

@@ -547,21 +547,23 @@ def _tool_requests(raw: object) -> tuple[ToolRequest, ...]:
         if not isinstance(call_id, str) or not call_id:
             raise LogicFailure("malformed_step", f"tool call {position} carries no id")
         if not isinstance(name, str) or not name:
-            raise LogicFailure("malformed_step", f"tool call {call_id} carries no function name")
+            raise LogicFailure("malformed_step", f"tool call {position} carries no function name")
         if not isinstance(arguments, str):
             raise LogicFailure(
-                "malformed_step", f"tool call {call_id} ({name}) carries no arguments JSON text"
+                "malformed_step",
+                f"tool call {position} ({name}) carries no arguments JSON text",
             )
         try:
             decoded = json.loads(arguments)
         except json.JSONDecodeError:
             raise LogicFailure(
-                "malformed_step", f"tool call {call_id} ({name}) has arguments that are not JSON"
+                "malformed_step",
+                f"tool call {position} ({name}) has arguments that are not JSON",
             ) from None
         if not isinstance(decoded, dict):
             raise LogicFailure(
                 "malformed_step",
-                f"tool call {call_id} ({name}) has arguments that are not a JSON object",
+                f"tool call {position} ({name}) has arguments that are not a JSON object",
             )
         requests.append(ToolRequest(call_id=call_id, tool=name, arguments=decoded))
     return tuple(requests)

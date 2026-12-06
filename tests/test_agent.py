@@ -12,6 +12,7 @@ failed, its error and its retry are three recorded steps, and a logic failure en
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -430,10 +431,34 @@ def test_unencodable_arguments_end_the_run_as_a_malformed_step() -> None:
     error = result.steps[-1]
     assert error.fields["of"] == "c-unencodable"
     assert error.fields["error_kind"] == "malformed_step"
-    assert "c-unencodable" in str(error.fields["error_message"])
+    # §2 VI: the id stays in `fields["call_id"]`/`fields["of"]` and never in prose.
+    assert "c-unencodable" not in str(error.fields["error_message"])
     # The abort is the end of the run: nothing ran, and the backend was not asked to answer again.
     assert executed == []
     assert len(backend.asked) == 1
+
+
+def test_a_provider_id_that_looks_like_a_card_never_reaches_the_error_message() -> None:
+    """§2 VI: a provider chooses its own `call_id`, so no message may carry those bytes.
+
+    `sanitize.py` refuses any 13-to-19 digit run as a personal-shaped value, and `record` rewrites
+    every recorded id to `<session_id>-tc<n>` (T5), so a provider that numbers its calls with a
+    digit run is legitimate as long as the id stays in the field. A message that embeds it would
+    abort a run whose record is clean.
+    """
+    call = ToolRequest(
+        call_id="4111111111111111", tool="read_document", arguments={"tags": {"a", "b"}}
+    )
+    backend = Scripted(answered(usage=5, tools=(call,)), answered(usage=5))
+
+    result = run(backend, Caps(max_steps=8, max_tokens=1000), execute_tool=no_op)
+
+    assert result.stop_reason == "logic_failure"
+    assert result.steps[1].fields["call_id"] == "4111111111111111"
+    error = result.steps[-1]
+    assert error.fields["of"] == "4111111111111111"
+    assert re.search(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)", str(error.fields["error_message"])) is None
+    assert "read_document" in str(error.fields["error_message"])
 
 
 def test_every_recorded_step_says_when_it_happened() -> None:
