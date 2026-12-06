@@ -293,6 +293,17 @@ Evidence gathered with the runs, each measured rather than assumed:
   ejercidas"*, so S7 and S15 were amended and T3 grew from one run to three. The fallback half of the
   same question was refused with three measured reasons: a scalar `session.model`, §V's ban on an
   invisible retry, and three free quotas spent to hide which provider answered.
+- **L18 (2026-12-05)** — The independent verifier's two durable probes landed as `0c2a315`, and they
+  close a gap S15 had only declared: `test_every_provider_row_sends_the_client_header_and_only_the_key`
+  parametrizes the four `PROVIDERS` rows, so the `openai` row nobody exercises is at least proven to
+  send the header and to carry the key in no other header or body, and
+  `test_the_backend_the_record_command_uses_sends_the_client_header` pins the same through
+  `LiveBackend.next_step`, the object `record` walks — a header added to `call_model` and lost on that
+  path would fail there. Both are pins on behavior the base already had, so their RED is a mutation,
+  as L11 established: with the `User-Agent` line removed from `call_model`, all six header tests fail
+  (four parametrized rows plus two) and the file was restored with `git checkout --`. Test-only, no
+  production line moved: `uv run pytest -q` is **336 passed** (was 331), and the assess of the
+  candidate was medium with `reviewDue` false.
 - **L17 (2026-12-05)** — T5 landed as `af39b7f` and the card heuristic no longer meets an identifier.
   The resolution taken is the one that leaves the wall alone: `record.assemble` now owns every
   `call_id` it writes — `<session_id>-tc<n>`, numbered in the order the steps are emitted, for a
