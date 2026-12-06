@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterator
 
@@ -423,6 +423,35 @@ def test_every_request_says_which_client_is_calling(stand_in: Any) -> None:
     assert agent == USER_AGENT
     assert agent.startswith("autopsy/")
     assert "urllib" not in agent.lower()
+
+
+@pytest.mark.parametrize("provider", sorted(PROVIDERS))
+def test_every_provider_row_sends_the_client_header_and_only_the_key(
+    stand_in: Any, provider: str
+) -> None:
+    """S7: one builder, four rows — no row goes out unnamed and none carries the key twice.
+
+    The row nobody exercises (``openai``) is covered here on purpose (S15): its base URL is declared,
+    and this is the one place its request is still asserted without a key of its own.
+    """
+    recorder, base_url = stand_in()
+
+    call_model(replace(settings_at(base_url), provider=provider), PAYLOAD, timeout=2.0)
+
+    headers = recorder.requests[0]["headers"]
+    assert headers["user-agent"] == USER_AGENT
+    assert headers["authorization"] == f"Bearer {KEY}"
+    assert [name for name, value in headers.items() if KEY in value] == ["authorization"]
+    assert KEY.encode() not in recorder.requests[0]["body"]
+
+
+def test_the_backend_the_record_command_uses_sends_the_client_header(stand_in: Any) -> None:
+    """S7: ``record`` reaches the wire through ``LiveBackend``, so the header survives that path."""
+    recorder, base_url = stand_in()
+
+    LiveBackend(settings_at(base_url), timeout=2.0).next_step(a_turn())
+
+    assert recorder.requests[0]["headers"]["user-agent"] == USER_AGENT
 
 
 # ---------------------------------------------------------------------------------------------
