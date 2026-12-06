@@ -23,7 +23,7 @@ here, they change often, and they override nothing above them. Read
 
 ```
 src/autopsy/__init__.py     package version; nothing else lives here by accident
-src/autopsy/__main__.py     the whole public surface: python -m autopsy {build,demo,verify}
+src/autopsy/__main__.py     the whole public surface: python -m autopsy {build,demo,verify,record}
 src/autopsy/store.py        the only seam to Relate: resolves the CLI, runs it without a shell,
                             owns the error contract (D12)
 src/autopsy/traces.py       the trace_version contract, validated before any builder reads it (M1)
@@ -37,6 +37,16 @@ src/autopsy/report.py       the demo report: the three sections, the fixed Unver
                             declared store contract (M4)
 src/autopsy/verify.py       the regeneration check: rebuild into a temp directory, compare
                             normalized rows against the committed bundle (M4)
+src/autopsy/agent.py        the owned loop of §3: the next_step(messages, tools) seam, the step and
+                            token caps, the failure classifier (M7)
+src/autopsy/transport.py    the wire of the optional live path: the closed provider table, failures
+                            classified and never retried here, the key read from the environment
+                            only (M7)
+src/autopsy/record.py       the live producer: the tool surface, the trace assembly with sidecars,
+                            the sanitizer gate and the atomic write behind `record` (M7)
+src/autopsy/paths.py        the declared-path rule the corpus and the traces share, compared from the
+                            tail of the path the build reached (M6, OW20)
+src/autopsy/queries.py      the demonstration statements, loaded from the text in `queries/` (M3)
 tests/                      pytest suite, mirroring src/, one behaviour per test
 corpus/                     the demo documents as Markdown; the single home of their text
 policies/                   the rules as data, one entry per Policy node (M2)
@@ -125,7 +135,7 @@ none of this is written by hand: everything goes through `autopsy.store`.
   `except Exception: pass`. A missing tool and a rejected statement are different outcomes.
 - No shell anywhere: subprocess calls take an argument list and `shell=False`.
 - Exit codes are meaningful: `0` ok, `1` failure, `2` usage, `3` not implemented yet — no command
-  produces `3` any more, because `build`, `demo` and `verify` are all implemented.
+  produces `3` any more, because `build`, `demo`, `verify` and `record` are all implemented.
 - Commands say on stdout what they did and on stderr why they failed. A stub never pretends.
 
 ## Environment
@@ -139,8 +149,8 @@ staged by the human author, never by an agent.
 | Variable | Used by | Meaning |
 | --- | --- | --- |
 | `AUTOPSY_RELATE_BIN` | `autopsy.store` | Path to the `relate` binary. Resolution order: explicit argument, this variable, `~/.local/bin/relate`, `PATH`. A value that does not resolve is an error, never a silent fallback. |
-| `AUTOPSY_PROVIDER` · `AUTOPSY_MODEL` · `AUTOPSY_API_KEY` | live path (stretch, M6) | Provider selection is an environment decision, not a code one. Nothing in the replay path reads them, and no real value is ever committed. |
-| `AUTOPSY_MAX_STEPS` · `AUTOPSY_MAX_TOKENS` | live path (stretch, M6) | Hard caps on any live run (§VI). An uncapped loop spends real money. |
+| `AUTOPSY_PROVIDER` · `AUTOPSY_MODEL` · `AUTOPSY_API_KEY` | live path (optional producer, M7) | Provider selection is an environment decision, not a code one. Nothing in the replay path reads them, and no real value is ever committed. |
+| `AUTOPSY_MAX_STEPS` · `AUTOPSY_MAX_TOKENS` | live path (optional producer, M7) | Hard caps on any live run (§VI). An uncapped loop spends real money. |
 
 ## Package managers
 

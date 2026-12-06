@@ -136,9 +136,10 @@ proves the defaults regenerate the committed bundle.
 
 Environment variables are optional on the replay path. `AUTOPSY_RELATE_BIN` overrides where the
 `relate` binary lives. `AUTOPSY_PROVIDER`, `AUTOPSY_MODEL`, `AUTOPSY_API_KEY`, `AUTOPSY_MAX_STEPS` and
-`AUTOPSY_MAX_TOKENS` belong to the live path, which this scope does not implement. `.env` is
-git-ignored; the secrets contract is `.env.example`, committed and authoritative, and `AGENTS.md`
-carries the same table.
+`AUTOPSY_MAX_TOKENS` belong to `record`, the optional live producer, and nothing on the path above
+reads them: it asks one provider for its steps and writes one trace under `traces/live/`, which is
+git-ignored, so no live trace is ever committed. `.env` is git-ignored; the secrets contract is
+`.env.example`, committed and authoritative, and `AGENTS.md` carries the same table.
 
 ## The viewer (M6 stretch, read-only)
 
@@ -199,9 +200,16 @@ Stated here rather than left to be discovered:
   smaller and declared: that panel is still hard for the author to read, so the page's readability is
   not claimed — its geometry is verified by computation, not by sight — and the v3 identity pass of
   2026-12-03 was judged for appearance by the author, not by a check.
-- **The live path does not exist in this cycle.** Everything runs from committed traces: no API key,
-  no network, no live model. Retrieval quality is therefore unmeasured — no recall number, no NDCG, no
-  comparison against a baseline — and no claim is made that the ranking is good.
+- **The live path exists as an optional producer, and it is not part of the path above.**
+  `python -m autopsy record` asks one provider for its steps and writes a trace under `traces/live/`.
+  Three providers were exercised with the human author's own keys — `groq` and `openrouter` decided,
+  `google` aborted on a logic failure — and no live trace is committed, so that evidence lives in
+  `odd/tasks/m7-live-path.md` and never in the bundle. Every command above still runs from the
+  committed traces: no API key, no network, no live model. Retrieval quality stays unmeasured — no
+  recall number, no NDCG, no comparison against a baseline — and no claim is made that the ranking is
+  good. Two things stay open and are named rather than dropped: two live sessions cannot be built
+  together, because `Task 't1'` disagrees on `created_at`, and the loop's own id still reaches the
+  malformed-step message (`agent.py:306`), so a digit run in it could reach the sanitizer.
 - **Principle V is shown for the two recorded failure shapes, and nothing beyond them.** Session 3
   records a failed call, its error and the retry, so the store shows one node per attempt. Session 4
   calls a tool the session does not have: the store records that failure (`status=error`,
