@@ -201,24 +201,39 @@ def test_every_asserted_digest_is_the_corpus_digest(
 
 def test_every_sidecar_exists_and_is_sanitized(traces: dict[str, Trace]) -> None:
     # §4.1: long model output is never inlined, and the sidecar is subject to
-    # the same sanitizer as the trace that points at it. It is not required to be
-    # non-empty: `s7` aborts on an invalid tool before the model answers, so its
-    # sidecar records that nothing was said, and a producer that filled it in
-    # would be claiming output the run never produced (§V, partial results are
-    # never filled in to look complete).
-    texts: list[str] = []
+    # the same sanitizer as the trace that points at it.
+    #
+    # Exactly one sidecar is allowed to be empty, and it is named rather than
+    # tolerated. `s7` records `s7-tc1` as ok and then a `model_call` whose output
+    # file carries no bytes, before the invalid tool that aborts the run. The trace
+    # does not state whether the model said nothing or the producer failed to write
+    # the text — the bytes support both readings — so an empty file is not evidence
+    # of a silent turn by itself. A second empty sidecar fails here until someone
+    # records why in this set.
+    empty_allowed = {("s7", "s7-03.out")}
     for trace in traces.values():
         for step in _steps(trace, "model_call"):
             sidecar = TRACES_DIR / trace.session_id / step["output_ref"]
             assert sidecar.is_file(), sidecar
             text = sidecar.read_text(encoding="utf-8")
             assert scan(text) == ()
-            texts.append(text)
-    # The non-empty half is still exercised: a set of blobs with no text at all
-    # would make the sanitizer assertion above vacuous.
-    assert any(text.strip() for text in texts)
+            if not text.strip():
+                assert (trace.session_id, step["output_ref"]) in empty_allowed, sidecar
 
 
 def test_no_committed_trace_carries_a_secret_or_a_datum(traces: dict[str, Trace]) -> None:
     for session, trace in traces.items():
         assert scan(trace.document) == (), session
+
+def test_the_live_runs_answer_one_prompt(traces: dict[str, Trace]) -> None:
+    # R3-live-prompt-bytes: the three recorded runs were asked one question, and their prompts are
+    # not byte-identical — `s5` and `s6` carry a newline after "the" that `s7` does not. So the
+    # comparability of the three runs rests on whitespace, and this pins that rather than leaving
+    # the claim to prose. The bytes themselves are left as recorded: a trace is evidence.
+    prompts = {
+        session_id: " ".join(trace.document["session"]["task"]["prompt"].split())
+        for session_id, trace in traces.items()
+        if session_id in {"s5", "s6", "s7"}
+    }
+    assert set(prompts) == {"s5", "s6", "s7"}, prompts
+    assert len(set(prompts.values())) == 1, prompts

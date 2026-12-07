@@ -132,8 +132,11 @@ def test_the_retrieval_line_is_read_from_the_committed_traces(
 
     _, out, _ = _demo(capsys)
 
-    for strategy, k in declared:
-        assert f"{strategy} · k={k}" in out
+    # The whole line, as DESIGN.md §7 prints it: the join, the sorted order and the `svd=` suffix are
+    # part of the contract, so dropping any of them has to fail here rather than pass a substring
+    # check.
+    expected = " · ".join(f"{strategy} · k={k}" for strategy, k in sorted(declared))
+    assert f"- retrieval: {expected} · svd={EMBEDDING_DIM}" in out
 
 
 def test_every_declared_retrieval_parameter_set_is_reported(tmp_path: Path) -> None:

@@ -101,8 +101,10 @@ uv run python -m autopsy record \
   --task "Using only the refund runbook and the shipping FAQ, decide whether a 5500 EUR refund requested three weeks after delivery is allowed. Name the rule that decides it and the document it comes from."
 ```
 
-The task prompt is quoted from the committed run in `traces/live/`, so the three sessions answer the
-same question and stay comparable.
+The task prompt is quoted from `traces/s7.json` — a committed trace, not the git-ignored file it was
+imported from — so the three sessions answer the same question. Their prompts are not byte-identical:
+`s5` and `s6` carry a newline after "the" that `s7` does not, a whitespace difference only, and
+`test_the_live_runs_answer_one_prompt` pins the normalised equality instead of leaving it to prose.
 
 ## Log
 

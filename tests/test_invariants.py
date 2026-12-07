@@ -9,11 +9,12 @@ design's, and the tests are the only place it is executed against a built store.
 
 Three choices that are not stylistic:
 
-- **One store, built once, shared by the read-only tests.** A build is 82 CLI
-  invocations (12 DDL, 47 nodes, 82 edges) and takes roughly twenty seconds on
-  the reference machine, so a build per assertion would make this module cost
-  minutes. Every test here only reads that store; the two that must damage a
-  store build their own, which is why a failing red can never explain a green.
+- **One store, built once, shared by the read-only tests.** A build is 141 CLI
+  invocations (12 DDL, 47 nodes, 82 edges) and takes about half a minute on the
+  reference machine (32 s measured for this set), so a build per assertion would
+  make this module cost minutes. Every test here only reads that store; the two
+  that must damage a store build their own, which is why a failing red can never
+  explain a green.
 - **The counts are asserted before any invariant runs.** Ten "no offending row"
   assertions pass vacuously against an empty store, so the fixture refuses a
   store that does not hold the 47 nodes and 82 relationships the committed
@@ -304,12 +305,12 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
     """
     rows = query(store, D1_RETRY)
 
-    # `s7` carries two calls at attempt 1 — `s7-tc1` answered, `s7-tc2` was refused as an invalid
-    # tool — and D1 orders by task and attempt, so that tie is the engine's order and not a
-    # contract. Sorted, the comparison stays stable without weakening what it proves.
-    ordered = sorted(rows, key=lambda row: (row["task"], row["attempt"], str(row["status"])))
-
-    assert [(row["task"], row["attempt"]) for row in ordered] == [
+    # Pinned as the engine returns them, never sorted: D1's purpose is the retry visible in the
+    # order the statement promises, so a dropped or corrupted `ORDER BY` has to fail here. `s7`
+    # contributes two calls at attempt 1 — `s7-tc1` answered, `s7-tc2` was refused as an invalid
+    # tool — and the statement does not order that tie, so the observed order of those two rows is
+    # itself the pinned fact. If the engine changes it, this test is the alarm rather than a pass.
+    assert [(row["task"], row["attempt"]) for row in rows] == [
         ("t1", 1),
         ("t2", 1),
         ("t3", 1),
@@ -320,7 +321,7 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
         ("t7", 1),
         ("t7", 1),
     ]
-    assert [(row["status"], row["error_kind"], row["retried_as"]) for row in ordered] == [
+    assert [(row["status"], row["error_kind"], row["retried_as"]) for row in rows] == [
         ("ok", None, None),
         ("ok", None, None),
         ("error", "timeout", "s3-tc2"),
