@@ -305,11 +305,13 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
     """
     rows = query(store, D1_RETRY)
 
-    # Pinned as the engine returns them, never sorted: D1's purpose is the retry visible in the
-    # order the statement promises, so a dropped or corrupted `ORDER BY` has to fail here. `s7`
-    # contributes two calls at attempt 1 — `s7-tc1` answered, `s7-tc2` was refused as an invalid
-    # tool — and the statement does not order that tie, so the observed order of those two rows is
-    # itself the pinned fact. If the engine changes it, this test is the alarm rather than a pass.
+    # D1 orders by task and attempt, and that order is what this test exists to protect: a dropped or
+    # corrupted `ORDER BY` has to fail, so the returned *sequence* is compared as it came back.
+    #
+    # The two `s7` calls sit at attempt 1 — `s7-tc1` answered, `s7-tc2` was refused as an invalid
+    # tool — and the statement does not order that tie, so the row *content* is compared as a
+    # multiset. Pinning which of the two the engine returns first would assert an order no contract
+    # promises, and the store's own row order is not stable across rebuilds (m7-reopen L5).
     assert [(row["task"], row["attempt"]) for row in rows] == [
         ("t1", 1),
         ("t2", 1),
@@ -321,17 +323,21 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
         ("t7", 1),
         ("t7", 1),
     ]
-    assert [(row["status"], row["error_kind"], row["retried_as"]) for row in rows] == [
-        ("ok", None, None),
-        ("ok", None, None),
-        ("error", "timeout", "s3-tc2"),
-        ("ok", None, None),
-        ("error", "invalid_tool", None),
-        ("ok", None, None),
-        ("ok", None, None),
-        ("error", "invalid_tool", None),
-        ("ok", None, None),
-    ]
+    assert sorted(
+        (row["status"], row["error_kind"], row["retried_as"]) for row in rows
+    ) == sorted(
+        [
+            ("ok", None, None),
+            ("ok", None, None),
+            ("error", "timeout", "s3-tc2"),
+            ("ok", None, None),
+            ("error", "invalid_tool", None),
+            ("ok", None, None),
+            ("ok", None, None),
+            ("error", "invalid_tool", None),
+            ("ok", None, None),
+        ]
+    )
 
 
 def test_the_aborting_session_shows_its_failure_and_nothing_else(store: Path) -> None:

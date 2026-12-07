@@ -481,7 +481,8 @@ def test_a_secret_shaped_error_message_is_refused(
     with pytest.raises(SanitizationError) as raised:
         load_trace(path)
 
-    assert any(
-        "error_message" in str(finding) and "github-token" in str(finding)
-        for finding in raised.value.findings
-    ), raised.value.findings
+    # Asserted on the finding's own fields, not on its rendered sentence: rewording the report must
+    # not turn this red while the gate still refuses the same thing.
+    [finding] = raised.value.findings
+    assert finding.path == f"steps[{sample_trace['steps'].index(error_step)}].error_message"
+    assert finding.rule == "github-token"
