@@ -19,9 +19,9 @@ The words this README uses, one line each, because a stranger meets them in the 
 are used:
 
 - **Session** — one agent run: one task and the steps taken to answer it, ending either in the
-  decision it committed to or in the failure that ended it. The demo has four (`s1`–`s4`), each with
-  its own committed trace, and nothing is shared between them except the nodes they touched — which
-  is the point.
+  decision it committed to or in the failure that ended it. The demo has seven (`s1`–`s7`), each
+  with its own committed trace — four curated fixtures and three recorded provider runs — and
+  nothing is shared between them except the nodes they touched — which is the point.
 - **Trace** — the sanitized JSON record of one session (`traces/s1.json`). The store is built from
   traces, never from a live model call, so the whole demo replays offline.
 - **Document** — a Markdown file in `corpus/`, one node shared by every session that read it, not a
@@ -44,12 +44,14 @@ are used:
   decision). `READ` is deliberately not `INFLUENCED`: retrieval is an offer, influence is a fact about
   a prompt, and that asymmetry is what makes question 1 answerable.
 
-Four sessions, two documents, one policy. Session 1 and session 2 both read the same chunk — `#0` of
-`corpus/refunds.md`, a vendor copy of a refund runbook — and both leaned on it to approve a refund.
+Seven sessions, two documents, one policy. Session 1 and session 2 both read the same chunk — `#0`
+of `corpus/refunds.md`, a vendor copy of a refund runbook — and both leaned on it to approve a refund.
 Session 3 waives a late fee instead, and no rule in `policies/policies.json` reaches that effect.
 Session 4 calls a tool the session does not have, and aborts: the store records that failed call
 (`status=error`, `error_kind=invalid_tool`) and no decision, no effect and no retry follow it —
-principle V's other half, one session after `s3`'s retry. The single committed policy is bound to that
+principle V's other half, one session after `s3`'s retry. Sessions 5, 6 and 7 are recorded provider
+runs: each read both chunks of `corpus/refunds.md` and none of them records a decision, so questions
+1 and 3 keep their rows while question 2 gains readers. The single committed policy is bound to that
 chunk by id **and** by the chunk's `text_sha256`, so "which policy supported this decision" is
 answered by following edges, never by trusting prose.
 
@@ -58,12 +60,12 @@ That gives three questions, and each one is a query file in `queries/` run again
 
 | Question | Query | Bound parameter | Answer on the committed store |
 | --- | --- | --- | --- |
-| **1. Why did this decision happen?** — the evidence behind it, and where each chunk came from | `queries/q1a_evidence.cypher` | `decision_id=d1` | 1 row: `doc-poison#0`, `corpus/refunds.md`, witness `context`, read by `s1, s2` |
+| **1. Why did this decision happen?** — the evidence behind it, and where each chunk came from | `queries/q1a_evidence.cypher` | `decision_id=d1` | 1 row: `doc-poison#0`, `corpus/refunds.md`, witness `context`, read by `s1, s2, s5, s6, s7` |
 | **1b. The same support as one ordered path** | `queries/q1b_chain.cypher` | `decision_id=d1` | 1 row: 2 hops, `Session → Chunk → Decision`, `READ → INFLUENCED` |
-| **2. Which sessions share the poisoned document?** — contamination fan-out across sessions | `queries/q2_fanout.cypher` | `document_id=doc-poison` | 1 row: `doc-poison`, `corpus/refunds.md`, sessions `s1, s2`, 1 chunk, 2 influenced decisions |
+| **2. Which sessions share the poisoned document?** — contamination fan-out across sessions | `queries/q2_fanout.cypher` | `document_id=doc-poison` | 1 row: `doc-poison`, `corpus/refunds.md`, sessions `s1, s2, s5, s6, s7`, 2 chunks, 2 influenced decisions |
 | **3. Which decisions have no valid policy?** — absent, inactive, not covering, or over the ceiling | `queries/q3_uncovered.cypher` | none | 1 row: `d3`, `waive_late_fee`, 250, no policy, `UNSUPPORTED:no_policy` |
 
-Question 2 is the one a per-session span tree cannot answer: it is a property of two sessions at
+Question 2 is the one a per-session span tree cannot answer: it is a property of several sessions at
 once, and it exists because documents, chunks, policies and entities are **shared nodes**, never
 per-session copies.
 
@@ -72,7 +74,7 @@ Two declarations, because this is a demonstration and not a product:
 - **The agent is deliberately shallow, and its reasoning is deliberately shallow.** No claim is made
   that it is safe, correct, representative, or that it detects prompt injection. The value is the
   graph, not the model.
-- **The scale is four sessions.** It is enough to show cross-session reach; it is not a benchmark,
+- **The scale is seven sessions.** It is enough to show cross-session reach; it is not a benchmark,
   and nothing here measures retrieval quality (see *What is unverified*).
 
 ## How it uses Relate
@@ -113,12 +115,12 @@ uv sync                         # 1. environment: .venv/ + the locked versions, 
 ~/.local/bin/relate --version   # 2. the prerequisite answers (Relate v1.3.0)
 uv run python -m autopsy demo   # 3. the three report sections, from the committed store
 uv run python -m autopsy verify # 4. whether the committed store is what the committed sources rebuild
-uv run pytest -q                # 5. the suite (228 passed; see PLAN.md §3 M7 for the run)
+uv run pytest -q                # 5. the suite (341 passed; see PLAN.md §3 M7 for the run)
 ```
 
 What you should see, in the same order: `demo` prints a provenance header, the three sections with
 their Cypher, and an `Unverified` list, exiting 0; `verify` prints
-`store/autopsy.rl: equal — 4 statements, session provenance, 31 nodes and 39 relationships agree with a rebuild from the committed sources.`;
+`store/autopsy.rl: equal — 4 statements, session provenance, 47 nodes and 82 relationships agree with a rebuild from the committed sources.`;
 `pytest` is green without a network and without a `relate` binary, because the tests that need the CLI
 drive a stand-in process. The bundle's sha256 is identical before and after `demo`: the report reads
 the committed store, it never rebuilds it. Only step 1 touches the network — it resolves the locked
@@ -138,8 +140,9 @@ Environment variables are optional on the replay path. `AUTOPSY_RELATE_BIN` over
 `relate` binary lives. `AUTOPSY_PROVIDER`, `AUTOPSY_MODEL`, `AUTOPSY_API_KEY`, `AUTOPSY_MAX_STEPS` and
 `AUTOPSY_MAX_TOKENS` belong to `record`, the optional live producer, and nothing on the path above
 reads them: it asks one provider for its steps and writes one trace under `traces/live/`, which is
-git-ignored, so no live trace is ever committed. `.env` is git-ignored; the secrets contract is
-`.env.example`, committed and authoritative, and `AGENTS.md` carries the same table.
+git-ignored, so a run is committed only when it is moved into `traces/` deliberately. `.env` is
+git-ignored; the secrets contract is `.env.example`, committed and authoritative, and `AGENTS.md`
+carries the same table.
 
 ## The viewer (M6 stretch, read-only)
 
@@ -200,18 +203,18 @@ Stated here rather than left to be discovered:
   smaller and declared: that panel is still hard for the author to read, so the page's readability is
   not claimed — its geometry is verified by computation, not by sight — and the v3 identity pass of
   2026-12-03 was judged for appearance by the author, not by a check.
-- **The live path exists as an optional producer, and it is not part of the path above.**
-  `python -m autopsy record` asks one provider for its steps and writes a trace under `traces/live/`.
-  Three providers were exercised with the human author's own keys — `groq` and `openrouter` decided,
-  `google` aborted on a logic failure — and no live trace is committed, so that evidence lives in
-  `odd/tasks/m7-live-path.md` and never in the bundle. Every command above still runs from the
-  committed traces: no API key, no network, no live model. Retrieval quality stays unmeasured — no
-  recall number, no NDCG, no comparison against a baseline — and no claim is made that the ranking is
-  good. One thing stays open and is named rather than dropped: two live sessions cannot be built
-  together, because `Task 't1'` disagrees on `created_at`. The id a provider picks for its calls
-  is not one of them: it stays in the recorded field, where the producer rewrites it to
-  `<session_id>-tc<n>`, and no message carries those bytes — so a provider that numbers its calls
-  with a long digit run can neither be refused by the sanitizer nor recorded under a foreign id.
+- **The live path exists as an optional producer, and three of its runs are in the committed set.**
+  `python -m autopsy record` asks one provider for its steps and writes a trace under `traces/live/`,
+  which is git-ignored; a run reaches `traces/` only by being moved there deliberately. Three
+  recorded runs against three providers (`groq`, `openrouter`, `google`) are committed beside the
+  fixtures, and none of them records a decision or an effect, so questions 1 and 3 keep their rows
+  while question 2 gains readers. Any other provider, and the caps under real load, are unverified.
+  Every command above still runs from the committed traces: no API key, no network, no live model.
+  Retrieval quality stays unmeasured — no recall number, no NDCG, no comparison against a baseline —
+  and no claim is made that the ranking is good. The id a provider picks for its calls is not a gap
+  either: it stays in the recorded field, where the producer rewrites it to `<session_id>-tc<n>`,
+  and no message carries those bytes — so a provider that numbers its calls with a long digit run
+  can neither be refused by the sanitizer nor recorded under a foreign id.
 - **Principle V is shown for the two recorded failure shapes, and nothing beyond them.** Session 3
   records a failed call, its error and the retry, so the store shows one node per attempt. Session 4
   calls a tool the session does not have: the store records that failure (`status=error`,

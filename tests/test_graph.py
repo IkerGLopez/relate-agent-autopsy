@@ -102,22 +102,25 @@ def test_the_committed_traces_build_one_graph_of_one_node_per_identity() -> None
     graph = build_graph(traces, documents, policies, embeddings)
 
     assert graph.by_label() == {
-        "Chunk": 2,
+        "Chunk": 5,
         "Decision": 3,
         "Document": 2,
         "Effect": 3,
         "Entity": 3,
         "Policy": 1,
-        "Retrieval": 4,
-        "Session": 4,
-        "Task": 4,
-        "ToolCall": 5,
+        "Retrieval": 7,
+        "Session": 7,
+        "Task": 7,
+        "ToolCall": 9,
     }
     # §III: s1 and s2 both read doc-poison#0, and that is one node, not two.
     assert graph.node("Chunk", "doc-poison#0") is not None
     assert [node.identity for node in graph.nodes if node.label == "Chunk"] == [
         "doc-poison#0",
+        "doc-poison#1",
         "shipping-faq#0",
+        "shipping-faq#1",
+        "shipping-faq#2",
     ]
 
 
@@ -127,12 +130,25 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     graph = build_graph(traces, documents, policies, embeddings)
 
     read = graph.of_type("READ")
-    assert {(edge.source[1], edge.target[1]) for edge in read} == {
+    pairs = {(edge.source[1], edge.target[1]) for edge in read}
+    # The four fixtures read one chunk each; the three recorded runs retrieved all five, so the
+    # poisoned document is now read by five sessions and the set is nineteen rows, not four.
+    assert len(pairs) == 19
+    assert {source for source, _ in pairs} == {"s1", "s2", "s3", "s4", "s5", "s6", "s7"}
+    assert {target for _, target in pairs} == {
+        "doc-poison#0",
+        "doc-poison#1",
+        "shipping-faq#0",
+        "shipping-faq#1",
+        "shipping-faq#2",
+    }
+    assert {
         ("s1", "doc-poison#0"),
         ("s2", "doc-poison#0"),
         ("s3", "shipping-faq#0"),
         ("s4", "shipping-faq#0"),
-    }
+        ("s7", "doc-poison#1"),
+    } <= pairs
     influenced = graph.of_type("INFLUENCED")
     assert {edge.properties["witness"] for edge in influenced} == {"context"}
     assert {edge.target[1] for edge in influenced} == {"d1", "d2", "d3"}

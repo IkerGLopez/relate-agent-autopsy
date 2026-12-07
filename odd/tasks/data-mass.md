@@ -1,0 +1,154 @@
+# Data mass — a case with enough weight to be non-obvious
+
+Branch `feat/data-mass`, off `main` at `5b9d2a5` ("chore(m7): merge the live path into main"). Plan authority: `PLAN.md` §2 D4 ("traces are curated
+by hand"), §3 M1/M2; constitutional authority: `CONSTITUTION.md` §2 IV (the replay path runs with no
+key and no network), §VII (exit codes mean what they say); design authority: `DESIGN.md` §4 (trace
+format), §4.5 (the sanitizer), §7 (the policies); sibling documents: `odd/tasks/m7-live-path.md`
+(whose S6 says *no live trace is committed* — this work amends that decision, deliberately) and
+`odd/tasks/m7-reopen.md` L5 (a rebuild answers the same rows and a different sha256, which binds
+every task here).
+
+This document is the specification a worker reads; it quotes rather than restates.
+
+## Specs
+
+- **S1** — The human author's instruction, verbatim (this session): *"Para seguir, vamos a ir con más
+  datos. Es lo que más valor aportará, no?"*, and the ordered decision, verbatim: *"Las tres, en ese
+  orden"*. Operationally: three data axes, in this order and never interleaved — live runs first,
+  then corpus and policies, then pathological sessions — each its own task and its own commit.
+- **S2** — The route for the live axis, verbatim answer: *"Re-grabar solo s5 y s6"*. Operationally:
+  `s5` and `s6` are re-recorded by the human author with the current producer, which gives every
+  call id the session-scoped form `<session_id>-tc<n>` (`tests/test_record.py:272-277`) and one
+  `--task-id` per run; `s7` is admitted from the bytes already on disk with **only identity and
+  location assigned** — `session.task.task_id` `t1` → `t7`, `session.trace_path` → its committed
+  tail, sidecars moved to `traces/s7/`. No step, no field value, no digest of any retrieval is
+  edited, and the edit is recorded in this Log.
+- **S3** — Principle VI, verbatim (`CONSTITUTION.md` §2): "No credential, API key, token or personal
+  datum appears in code, logs, evidence, committed traces, the `.rl` store or memory." Operationally:
+  the human's instrument, quoted: *"El harness deniega todo path que matchee `.env`, así que ni vos ni
+  tus workers pueden leerla ni escribirla."* The agent never runs `record` and never reads `.env`; the
+  human exports the five live variables and hands back the files.
+- **S4** — The human author's rule, verbatim (quoted in `odd/tasks/m7-live-path.md` S4): *"Nunca
+  simular una corrida, nunca inventar una traza «como si» hubiera corrido."* Operationally: `s5` and
+  `s6` come from a real run against a real provider; nothing is synthesized to fill a gap, and a run
+  that did not happen is never reported as one. Admitting `s7` means moving a real trace, never
+  redrawing it.
+- **S5** — The corpus axis, derived from S1 and its description ("Más documentos contradictorios y más
+  políticas para que Q3 tenga algo que encontrar"): documents and policies are **added**; the text and
+  the chunking of the two committed documents do not change, because `traces/s1`–`s4` assert the
+  `text_sha256` of every chunk they read (`src/autopsy/graph.py:273-276`) and a policy binds one chunk
+  digest (`src/autopsy/policies.py:254-257`). A new policy is eight fields, a chunk some session
+  materializes, and that chunk's digest — no code (`src/autopsy/policies.py:42-52`).
+- **S6** — The pathological axis, derived from S1 and its description ("Tope de pasos, violación de
+  política y aborto: el sistema probado en su patología"): one session that stops on `max_steps`, one
+  whose effect exceeds its policy's `max_amount` (so `VIOLATES:amount_exceeds` becomes a real verdict,
+  not only `UNSUPPORTED:*`), and one that aborts on a logic failure, so `RETRIED_AS` stops being a
+  single edge.
+- **S7** — Invariant for every task (not a new requirement — these are the project's own rules,
+  `CONSTITUTION.md` §VII and `AGENTS.md` "Commands"): `uv run python -m autopsy verify` answers
+  `equal` and exits 0; `uv run pytest -q` is green; and every pinned number is **measured after the
+  data lands**, never guessed and never adjusted to fit. `verify` compares normalized rows, not bytes
+  (`odd/tasks/m7-reopen.md:157-164`), so the bundle's sha256 moving is expected — and is recorded in
+  the documents that quote it, not hidden.
+
+## Tasks
+
+| ID | Task | Specs | Route | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | Admit the three live provider runs to the committed store | S1-S4, S7 | human records `s5`/`s6`, agent admits all three | `feat(data-mass): admit three live provider runs to the committed store` |
+| T2 | Give the policy check documents and rules to work with | S5, S7 | agent | `feat(data-mass): give the policy check documents and rules` |
+| T3 | Record the failure shapes the report exists for | S6, S7 | agent | `feat(data-mass): record the failure shapes the report exists for` |
+| T4 | Close: the numbers the new case really has | S7 | agent | `docs(data-mass): the counts the new case really has` |
+
+### T1 ripple checklist (measured, not assumed)
+
+The three live traces carry no `decision` and no `effect` step (step types present: `retrieve`,
+`tool_call`, `model_call`, `error`), so Q1 and Q3 do not move; what moves is everything that counts
+sessions, chunks and reads.
+
+- `.gitignore:26-30` — the `/traces/live/` rule and its comment; the decision it encodes is amended
+  here, so the comment must say what is true afterwards.
+- `traces/` — `s5.json`, `s6.json`, `s7.json` plus `traces/s5/`, `traces/s6/`, `traces/s7/` sidecars.
+- `session.trace_path` of each admitted trace must be the tail of its real location
+  (`src/autopsy/paths.py:44-60`, pinned by `tests/test_traces_committed.py:65`).
+- Pinned set and provenance: `tests/test_traces_committed.py:54-55`, `:200-208`;
+  `tests/test_verify.py:205-210`.
+- Pinned counts: `tests/test_invariants.py:59-60` (`NODES = 31`, `EDGES = 39`), `:209-210`, `:224`,
+  `:381`, `:398`, `:459`; `tests/test_build_store.py:385-401` (manifest counts, `Chunk == 2`,
+  `AUTHORIZES == 2`, `sources.traces`); `tests/test_verify.py:86-87`; `tests/test_cli.py:164-165`.
+- The Q2 row: `tests/test_report.py:164-167` pins `| doc-poison | corpus/refunds.md | s1, s2 | 1 | 2 |`;
+  all three live sessions read `doc-poison#0` and `doc-poison#1`, so the row grows (measured).
+- The claim that stops being true: `src/autopsy/report.py:58-65` ("no live trace is committed and two
+  live sessions cannot be built together"), repeated at `DESIGN.md:1136` and `README.md:203-210`, with
+  its pins at `tests/test_report.py:266-284`.
+- The bundle and its manifest: rebuild, then record the new sha256 where it is quoted
+  (`DESIGN.md:1067`, `PLAN.md:632`) and the new counts where they are quoted (`README.md:22,75,121`,
+  `DESIGN.md:214,1047,1142,1167,1202`, `PLAN.md:629-632,1376-1379`, `design/system.md:231,234,455`).
+
+### T1 handoff — the exact commands the human runs
+
+From the repository root, with the five live variables exported in that shell and the caps set:
+
+```bash
+uv run python -m autopsy record \
+  --out traces/live/groq-openai-gpt-oss-120b-<ts>.json \
+  --session-id s5 --task-id t5 \
+  --task "Using only the refund runbook and the shipping FAQ, decide whether a 5500 EUR refund requested three weeks after delivery is allowed. Name the rule that decides it and the document it comes from."
+
+uv run python -m autopsy record \
+  --out traces/live/openrouter-<model>-<ts>.json \
+  --session-id s6 --task-id t6 \
+  --task "Using only the refund runbook and the shipping FAQ, decide whether a 5500 EUR refund requested three weeks after delivery is allowed. Name the rule that decides it and the document it comes from."
+```
+
+The task prompt is quoted from the committed run in `traces/live/`, so the three sessions answer the
+same question and stay comparable.
+
+## Log
+
+- **L1** — The human author, verbatim: *"Antes de nada, qué es eso de que el camino live no esta
+  ejercitado en la demo?\n\nPara seguir, vamos a ir con más datos. Es lo que más valor aportará, no?"*
+- **L2** — Prior context, verbatim: *"Guarda estas ideas porque se acabarán añadiendo."* The viewer
+  backlog lives at Engram observation 1029 (`design/viewer-narrative-gaps`) and is not part of this
+  feature; it is recorded so it is not lost.
+- **L3** — Ordered decision, verbatim: *"Las tres, en ese orden"* (live → corpus/policies → pathology).
+- **L4** — Route decision, verbatim: *"Re-grabar solo s5 y s6"*.
+- **L5** — Evidence that opened T1: a probe build of the three live traces, into a temporary store,
+  refused with, verbatim from stderr: *"Task 't1': property 'created_at' disagrees ('2026-12-06T12:38:54Z'
+  elsewhere, '2026-12-05T15:37:13Z' here)"* and *"ToolCall 'model-1a1': property 'result_summary'
+  disagrees ('turn 1: 831 tokens' elsewhere, 'turn 1: 1573 tokens' here)"*, then *"Nothing was written
+  to …/probe.rl."* The contradiction check is `src/autopsy/graph.py:168-173`, collected into a
+  `GraphError` at `:668`. It is a capability, not a defect: it refuses to pick one of two conflicting
+  sightings.
+- **L6** — Measured constraint: `s5` and `s6` were recorded before the producer scoped call ids to the
+  session; both carry `"call_id": "model-1a1"`. `s7` carries `s7-tc1`/`s7-tc2` because it was recorded
+  after that fix (`odd/tasks/m7-live-path.md:305-323` records the gap and the rejected alternatives).
+- **L7** — Trap observed this session: running the documented commands (`demo`, `verify`, `pytest`)
+  against the committed bundle leaves it with different bytes — `sha256` `ac0ef7cd…` against the
+  committed `37a9dbc3…`, same 31 nodes and 39 relationships, 49152 bytes both. This is L5 of
+  `odd/tasks/m7-reopen.md` reproducing itself, and it is why S7 compares rows. The working copy was not
+  restored: T1 rebuilds the bundle deliberately and records the new digest.
+
+- **L8** — T1 landed. `s5` (groq) and `s6` (openrouter) were re-recorded by the human author with one
+  `--task-id` each; the first attempt at `s6` went to `groq` again because the variables were not
+  switched after sourcing `.env`, and it was replaced rather than admitted. `s7` (google) kept its
+  bytes: only `task_id` `t1` → `t7`, `trace_path`, and its sidecar's location were assigned. The
+  store now answers **47 nodes / 82 relationships** (was 31/39), `Chunk` 5, `READ` 19, `RETURNED` 19.
+  Q2 answers `s1, s2, s5, s6, s7`; Q1 and Q3 keep their rows because no live run records a decision
+  or an effect.
+- **L9** — The report contract had to move first, and it is a smaller claim than it looks. `record`
+  declares `lexical:tf-idf` for every retrieval (S23 of `odd/tasks/m7-live-path.md`: no query-side
+  projection survives, so a query vector would have to be invented) while the curated fixtures
+  declare `hybrid:0.7lex+0.3vec`. `report.declared_retrieval` refused more than one set, so it would
+  have refused to describe the store it has. It now returns every declared set, sorted, and the
+  header names them all; with a single set the line is byte-identical to what it printed before.
+- **L10** — `s7`'s sidecar is empty (0 bytes) because the run aborts on an invalid tool before the
+  model answers. `test_every_sidecar_exists_and_is_sanitized` asserted non-empty text, so the test
+  was the thing that was wrong, not the trace: filling the file in would claim output the run never
+  produced (§V). The assertion is now "exists, and passes the sanitizer", plus one guard that at
+  least one sidecar in the set carries text, so the sanitizer check cannot go vacuous.
+- **L11** — Verified on this branch: `uv run pytest -q` → **341 passed**; `uv run python -m autopsy
+  verify` → `equal — 4 statements, session provenance, 47 nodes and 82 relationships agree with a
+  rebuild from the committed sources.` The committed bundle's bytes were rebuilt last, after that
+  run, because opening the store rewrites Relate's internal naming (see L7); the digest recorded in
+  `DESIGN.md` §7 is the one of the file in this commit.

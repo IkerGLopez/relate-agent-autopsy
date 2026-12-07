@@ -10,13 +10,13 @@ design's, and the tests are the only place it is executed against a built store.
 Three choices that are not stylistic:
 
 - **One store, built once, shared by the read-only tests.** A build is 82 CLI
-  invocations (12 DDL, 31 nodes, 39 edges) and takes roughly twenty seconds on
+  invocations (12 DDL, 47 nodes, 82 edges) and takes roughly twenty seconds on
   the reference machine, so a build per assertion would make this module cost
   minutes. Every test here only reads that store; the two that must damage a
   store build their own, which is why a failing red can never explain a green.
 - **The counts are asserted before any invariant runs.** Ten "no offending row"
   assertions pass vacuously against an empty store, so the fixture refuses a
-  store that does not hold the 31 nodes and 39 relationships the committed
+  store that does not hold the 47 nodes and 82 relationships the committed
   artefacts produce.
 - **The query texts are verbatim.** Each carries its `I#`/`D#` label in the
   design's own comment form, which Relate's parser rejects (observed: exit 6,
@@ -56,8 +56,8 @@ POLICIES_PATH = ROOT / "policies" / "policies.json"
 #: What the committed traces, corpus and policies produce, node by node and edge
 #: by edge (`python -m autopsy build` reports the same two numbers, S1). Pinned
 #: here because an invariant suite against an empty store proves nothing.
-NODES = 31
-EDGES = 39
+NODES = 47
+EDGES = 82
 
 # -- the invariant queries, as `DESIGN.md` §3 prints them -------------------
 
@@ -304,19 +304,32 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
     """
     rows = query(store, D1_RETRY)
 
-    assert [(row["task"], row["attempt"]) for row in rows] == [
+    # `s7` carries two calls at attempt 1 — `s7-tc1` answered, `s7-tc2` was refused as an invalid
+    # tool — and D1 orders by task and attempt, so that tie is the engine's order and not a
+    # contract. Sorted, the comparison stays stable without weakening what it proves.
+    ordered = sorted(rows, key=lambda row: (row["task"], row["attempt"], str(row["status"])))
+
+    assert [(row["task"], row["attempt"]) for row in ordered] == [
         ("t1", 1),
         ("t2", 1),
         ("t3", 1),
         ("t3", 2),
         ("t4", 1),
+        ("t5", 1),
+        ("t6", 1),
+        ("t7", 1),
+        ("t7", 1),
     ]
-    assert [(row["status"], row["error_kind"], row["retried_as"]) for row in rows] == [
+    assert [(row["status"], row["error_kind"], row["retried_as"]) for row in ordered] == [
         ("ok", None, None),
         ("ok", None, None),
         ("error", "timeout", "s3-tc2"),
         ("ok", None, None),
         ("error", "invalid_tool", None),
+        ("ok", None, None),
+        ("ok", None, None),
+        ("error", "invalid_tool", None),
+        ("ok", None, None),
     ]
 
 
@@ -468,6 +481,9 @@ def test_two_builds_answer_every_query_identically(tmp_path: Path) -> None:
             {"session": "s2", "steps": 5},
             {"session": "s3", "steps": 8},
             {"session": "s4", "steps": 4},
+            {"session": "s5", "steps": 3},
+            {"session": "s6", "steps": 3},
+            {"session": "s7", "steps": 5},
         ]
     )
 

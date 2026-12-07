@@ -228,14 +228,14 @@ tables.
 
 | Pattern | Shape | Screen it fits |
 | --- | --- | --- |
-| **P1 — canvas and one sentence** | full-width figure, one headline above it, one sentence below | the store as a graph: 31 nodes, and the one thing it proves |
+| **P1 — canvas and one sentence** | full-width figure, one headline above it, one sentence below | the store as a graph: 47 nodes, and the one thing it proves |
 | **P2 — clean table** | one table, no chrome, headers at `--fs-label` | `Q3`: which decisions have no valid policy |
 | **P3 — asymmetric grid** | 1/3 text or filters, 2/3 evidence | `Q1A`: the cited chunk on the left, the decision and its path on the right |
-| **P4 — figure and context line** | one number at `--fs-display`, one line under it naming its source | `2 of 4 sessions`, `1 of 3 decisions`, `31 nodes · 39 relationships` |
+| **P4 — figure and context line** | one number at `--fs-display`, one line under it naming its source | `5 of 7 sessions`, `1 of 3 decisions`, `47 nodes · 82 relationships` |
 | **P5 — short text block** | prose only, no image, no panel | provenance, and the four `## Unverified` lines |
 
 **P4 has one hard condition:** the number must be a count a statement returned, and the context
-line must name the statement. `2 of 4 sessions` passes. `Graph health: 94%` is prohibition N3.
+line must name the statement. `5 of 7 sessions` passes. `Graph health: 94%` is prohibition N3.
 
 ---
 
@@ -299,9 +299,9 @@ Each one names the failure it prevents.
    (`DESIGN.md:875-904`): a page holding its own copy of the content is a second home for it.
 2. **Lorem ipsum, invented names, invented counts.** Every visible string is either the store's
    or the page's own labels.
-3. **A metric no statement answers.** `31 nodes` is evidence because `relate info` reports it.
+3. **A metric no statement answers.** `47 nodes` is evidence because `relate info` reports it.
    `Graph health: 94%`, `confidence: high`, a completeness ring: forbidden.
-4. **More certainty than the report.** `src/autopsy/report.py:58-63` fixes four lines of what is
+4. **More certainty than the report.** `src/autopsy/report.py:58-66` fixes four lines of what is
    *not* verified. No screen may look more certain than that list.
 
 **Mark**
@@ -452,7 +452,7 @@ Attach this file. Ask for exactly this:
 - one self-contained `.html` per screen: inline CSS and SVG, three font-family stacks as declared
   above, **no external URL of any kind**;
 - the tokens by name, never by value; the five patterns P1–P5, one per screen, alternating;
-- real content ranges: a 13-column table, 4 sessions, a graph of 31 nodes and 39 relationships,
+- real content ranges: a 13-column table, 7 sessions, a graph of 47 nodes and 82 relationships,
   a 40 px headline at most once per screen, and `_no rows_` as a designed state;
 - the three pre-data states: **store not served** (with the exact `relate serve` command on
   screen), **statement failed** (code and message), **no rows**;

@@ -1,36 +1,36 @@
 {
   "counts": {
-    "nodes": 31,
-    "relationships": 39
+    "nodes": 47,
+    "relationships": 82
   },
   "edges_by_type": {
     "AUTHORIZES": 2,
-    "CALLED": 5,
+    "CALLED": 9,
     "DECIDED": 3,
     "INFLUENCED": 3,
     "MENTIONS": 3,
-    "PART_OF": 2,
-    "PERFORMED": 4,
+    "PART_OF": 5,
+    "PERFORMED": 7,
     "PRODUCED": 3,
-    "PURSUES": 4,
-    "READ": 4,
+    "PURSUES": 7,
+    "READ": 19,
     "RETRIED_AS": 1,
-    "RETURNED": 4,
+    "RETURNED": 19,
     "STATED_IN": 1
   },
   "format": "autopsy-store-manifest/1",
   "layout": "bundle",
   "nodes_by_label": {
-    "Chunk": 2,
+    "Chunk": 5,
     "Decision": 3,
     "Document": 2,
     "Effect": 3,
     "Entity": 3,
     "Policy": 1,
-    "Retrieval": 4,
-    "Session": 4,
-    "Task": 4,
-    "ToolCall": 5
+    "Retrieval": 7,
+    "Session": 7,
+    "Task": 7,
+    "ToolCall": 9
   },
   "sources": {
     "corpus": [
@@ -82,6 +82,24 @@
         "path": "traces/s4.json",
         "session_id": "s4",
         "steps": 4,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s5.json",
+        "session_id": "s5",
+        "steps": 3,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s6.json",
+        "session_id": "s6",
+        "steps": 3,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s7.json",
+        "session_id": "s7",
+        "steps": 5,
         "trace_version": 2
       }
     ]

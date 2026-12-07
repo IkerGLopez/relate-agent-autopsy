@@ -161,5 +161,5 @@ def test_build_writes_the_bundle_and_reports_its_counts(
     assert code == 0, capsys.readouterr().err
     assert out.exists()
     printed = capsys.readouterr().out
-    assert "31 nodes" in printed
-    assert "39 edges" in printed
+    assert "47 nodes" in printed
+    assert "82 edges" in printed

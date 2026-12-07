@@ -51,8 +51,10 @@ def _single(trace: Trace, step_type: str) -> dict[str, Any]:
     return found[0]
 
 
-def test_there_are_exactly_four_sessions(traces: dict[str, Trace]) -> None:
-    assert list(traces) == ["s1", "s2", "s3", "s4"]
+def test_there_are_exactly_seven_sessions(traces: dict[str, Trace]) -> None:
+    # Four curated fixtures carry the decisions, the effects and the retry; three recorded runs
+    # carry what real providers did with the same corpus (T1 of `odd/tasks/data-mass.md`).
+    assert list(traces) == ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
     assert {trace.document["sanitizer"]["sanitized"] for trace in traces.values()} == {True}
 
 
@@ -199,14 +201,22 @@ def test_every_asserted_digest_is_the_corpus_digest(
 
 def test_every_sidecar_exists_and_is_sanitized(traces: dict[str, Trace]) -> None:
     # §4.1: long model output is never inlined, and the sidecar is subject to
-    # the same sanitizer as the trace that points at it.
+    # the same sanitizer as the trace that points at it. It is not required to be
+    # non-empty: `s7` aborts on an invalid tool before the model answers, so its
+    # sidecar records that nothing was said, and a producer that filled it in
+    # would be claiming output the run never produced (§V, partial results are
+    # never filled in to look complete).
+    texts: list[str] = []
     for trace in traces.values():
         for step in _steps(trace, "model_call"):
             sidecar = TRACES_DIR / trace.session_id / step["output_ref"]
             assert sidecar.is_file(), sidecar
             text = sidecar.read_text(encoding="utf-8")
-            assert text.strip()
             assert scan(text) == ()
+            texts.append(text)
+    # The non-empty half is still exercised: a set of blobs with no text at all
+    # would make the sanitizer assertion above vacuous.
+    assert any(text.strip() for text in texts)
 
 
 def test_no_committed_trace_carries_a_secret_or_a_datum(traces: dict[str, Trace]) -> None:
