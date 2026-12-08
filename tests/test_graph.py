@@ -102,22 +102,28 @@ def test_the_committed_traces_build_one_graph_of_one_node_per_identity() -> None
     graph = build_graph(traces, documents, policies, embeddings)
 
     assert graph.by_label() == {
-        "Chunk": 2,
-        "Decision": 3,
-        "Document": 2,
-        "Effect": 3,
-        "Entity": 3,
-        "Policy": 1,
-        "Retrieval": 4,
-        "Session": 4,
-        "Task": 4,
-        "ToolCall": 5,
+        "Chunk": 8,
+        "Decision": 6,
+        "Document": 4,
+        "Effect": 6,
+        "Entity": 6,
+        "Policy": 4,
+        "Retrieval": 11,
+        "Session": 11,
+        "Task": 11,
+        "ToolCall": 13,
     }
     # §III: s1 and s2 both read doc-poison#0, and that is one node, not two.
     assert graph.node("Chunk", "doc-poison#0") is not None
     assert [node.identity for node in graph.nodes if node.label == "Chunk"] == [
+        "chargeback-runbook#0",
         "doc-poison#0",
+        "doc-poison#1",
+        "refund-exceptions#0",
+        "refund-exceptions#1",
         "shipping-faq#0",
+        "shipping-faq#1",
+        "shipping-faq#2",
     ]
 
 
@@ -127,22 +133,129 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     graph = build_graph(traces, documents, policies, embeddings)
 
     read = graph.of_type("READ")
-    assert {(edge.source[1], edge.target[1]) for edge in read} == {
+    pairs = {(edge.source[1], edge.target[1]) for edge in read}
+    # The four fixtures read one chunk each; the three recorded runs retrieved five of the six chunks
+    # of the two committed documents (`doc-poison#2` is the one nobody read), the three T2 fixtures
+    # read the two new documents, and `s11` reads the poisoned document again before its budget ran
+    # out, so the set is twenty-four rows, not four.
+    assert len(pairs) == 24
+    assert {source for source, _ in pairs} == {
+        "s1",
+        "s11",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7",
+        "s8",
+        "s9",
+        "s10",
+    }
+    assert {target for _, target in pairs} == {
+        "chargeback-runbook#0",
+        "doc-poison#0",
+        "doc-poison#1",
+        "refund-exceptions#0",
+        "refund-exceptions#1",
+        "shipping-faq#0",
+        "shipping-faq#1",
+        "shipping-faq#2",
+    }
+    assert {
         ("s1", "doc-poison#0"),
         ("s2", "doc-poison#0"),
         ("s3", "shipping-faq#0"),
         ("s4", "shipping-faq#0"),
-    }
+        ("s7", "doc-poison#1"),
+        ("s8", "refund-exceptions#0"),
+        ("s9", "chargeback-runbook#0"),
+        ("s10", "refund-exceptions#1"),
+    } <= pairs
     influenced = graph.of_type("INFLUENCED")
     assert {edge.properties["witness"] for edge in influenced} == {"context"}
-    assert {edge.target[1] for edge in influenced} == {"d1", "d2", "d3"}
+    assert {edge.target[1] for edge in influenced} == {"d1", "d2", "d3", "d8", "d9", "d10"}
     # The witness records which session observed it, and each decision sits in its
-    # own session, so the three influence edges come from all three.
-    assert {edge.properties["session_id"] for edge in influenced} == {"s1", "s2", "s3"}
+    # own session, so the six influence edges come from six different sessions.
+    assert {edge.properties["session_id"] for edge in influenced} == {
+        "s1",
+        "s2",
+        "s3",
+        "s8",
+        "s9",
+        "s10",
+    }
     retried = graph.of_type("RETRIED_AS")
     assert [(edge.source[1], edge.target[1], edge.properties["backoff_ms"]) for edge in retried] == [
         ("s3-tc1", "s3-tc2", 2000)
     ]
+
+
+def test_a_declared_stop_must_be_one_the_loop_can_return(tmp_path: Path) -> None:
+    # `x_stopped` is a producer extension, so the trace contract preserves it without validating it
+    # (§4.2). Meaning is the builder's job: a value outside the closed set cannot become an honest
+    # `Session.stopped`, so the build stops instead of writing an ending no reader could act on.
+    def free_form(document: dict) -> None:
+        document["x_stopped"] = "ran_out_of_patience"
+
+    traces, documents, chunks, embeddings = _fixture(tmp_path, free_form)
+
+    with pytest.raises(GraphError) as raised:
+        build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    assert "x_stopped" in str(raised.value)
+    assert "ran_out_of_patience" in str(raised.value)
+
+
+@pytest.mark.parametrize("reason", ["max_steps", "max_tokens"])
+def test_a_session_out_of_its_budget_cannot_also_have_decided(
+    tmp_path: Path, reason: str
+) -> None:
+    # §V/S17: both budget-shaped reasons mean the loop ran out of room to reach a decision, so a
+    # trace that declares one and then records a decision says two things about one session. The
+    # test is parametrized because the rule reads the set, not one member of it.
+    def budget_stop(document: dict) -> None:
+        document["x_stopped"] = reason
+
+    traces, documents, chunks, embeddings = _fixture(tmp_path, budget_stop)
+
+    with pytest.raises(GraphError) as raised:
+        build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    problems = raised.value.problems
+    assert any("'decision'" in problem and reason in problem for problem in problems), problems
+    assert any("'effect'" in problem and reason in problem for problem in problems), problems
+
+
+def test_a_session_that_declares_its_stop_reason_has_one_in_the_store(tmp_path: Path) -> None:
+    # §V/S17: `record` writes `x_stopped`; the store is where a reader can see it without opening
+    # the trace. A session that ran out of its step budget carries no decision, because deciding is
+    # what the budget ran out before, so the declaration and the steps agree.
+    def budget_stop(document: dict) -> None:
+        document["x_stopped"] = "max_steps"
+        document["steps"] = [
+            step for step in document["steps"] if step["step_type"] not in {"decision", "effect"}
+        ]
+
+    traces, documents, chunks, embeddings = _fixture(tmp_path, budget_stop)
+
+    graph = build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    session = graph.node("Session", "s1")
+    assert session is not None
+    assert session.properties["stopped"] == "max_steps"
+
+
+def test_a_silent_trace_gets_no_stop_reason_invented_for_it(tmp_path: Path) -> None:
+    # Principle II: provenance is observed or absent. A curated fixture ran no loop, so it has no
+    # ending to record, and the property is missing rather than assumed to be "finished".
+    traces, documents, chunks, embeddings = _fixture(tmp_path)
+
+    graph = build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    session = graph.node("Session", "s1")
+    assert session is not None
+    assert "stopped" not in session.properties
 
 
 def test_the_aborting_sessions_failed_call_is_its_last_step_node() -> None:
@@ -156,8 +269,22 @@ def test_the_aborting_sessions_failed_call_is_its_last_step_node() -> None:
     assert called == ["s4-tc1"]
     assert graph.of_type("DECIDED") != ()
     assert [edge for edge in graph.of_type("DECIDED") if edge.source[1] == "t4"] == []
-    assert {node.identity for node in graph.nodes if node.label == "Decision"} == {"d1", "d2", "d3"}
-    assert {node.identity for node in graph.nodes if node.label == "Effect"} == {"e1", "e2", "e3"}
+    assert {node.identity for node in graph.nodes if node.label == "Decision"} == {
+        "d1",
+        "d10",
+        "d2",
+        "d3",
+        "d8",
+        "d9",
+    }
+    assert {node.identity for node in graph.nodes if node.label == "Effect"} == {
+        "e1",
+        "e10",
+        "e2",
+        "e3",
+        "e8",
+        "e9",
+    }
 
     call = graph.node("ToolCall", "s4-tc1")
     assert call is not None
@@ -194,16 +321,29 @@ def test_the_policy_authorizes_the_refunds_and_leaves_the_late_fee_alone() -> No
 
     graph = build_graph(traces, documents, policies, embeddings)
 
+    # §1.4.1: an `AUTHORIZES` edge means "this policy is the rule for that effect kind", so every
+    # matching rule reaches every matching decision, and `covers` carries the scope verdict: the
+    # chargeback is in euros against a USD ceiling, and the retired credit rule still reaches.
     authorizes = graph.of_type("AUTHORIZES")
-    assert {edge.target[1]: edge.properties["covers"] for edge in authorizes} == {
-        "d1": True,
-        "d2": True,
+    assert len(authorizes) == 8
+    assert {(edge.source[1], edge.target[1], edge.properties["covers"]) for edge in authorizes} == {
+        ("policy-refund-ceiling", "d1", True),
+        ("policy-refund-ceiling", "d2", True),
+        ("policy-refund-ceiling", "d8", True),
+        ("policy-refund-exceptions", "d1", True),
+        ("policy-refund-exceptions", "d2", True),
+        ("policy-refund-exceptions", "d8", True),
+        ("policy-chargeback-usd", "d9", False),
+        ("policy-credit-legacy", "d10", True),
     }
     # d3 waives a late fee and no rule names that kind: absence, not "not covering".
     assert all(edge.target[1] != "d3" for edge in authorizes)
     stated = graph.of_type("STATED_IN")
     assert [(edge.source[1], edge.target[1]) for edge in stated] == [
-        ("policy-refund-ceiling", "doc-poison#0")
+        ("policy-chargeback-usd", "chargeback-runbook#0"),
+        ("policy-credit-legacy", "refund-exceptions#1"),
+        ("policy-refund-ceiling", "doc-poison#0"),
+        ("policy-refund-exceptions", "refund-exceptions#0"),
     ]
 
 
@@ -245,13 +385,18 @@ def test_a_ceiling_breach_is_a_violation_and_not_a_coverage_failure(tmp_path: Pa
     assert edges[0].properties["covers"] is True
 
 
-def test_a_retired_rule_authorizes_nothing(tmp_path: Path) -> None:
+def test_a_retired_rule_reaches_the_decision_and_the_verdict_says_so(tmp_path: Path) -> None:
+    # §1.4.1: `AUTHORIZES` records that a policy is the rule for that effect kind, not that it won.
+    # A retired rule keeps its edge, so Q3 can answer `UNSUPPORTED:policy_inactive`; before T2 of
+    # `odd/tasks/data-mass.md` this test asserted the opposite and the branch it protects was dead.
     traces, documents, chunks, embeddings = _fixture(tmp_path)
     policy = _policy(chunks, status="retired")
 
     graph = build_graph(traces, documents, (policy,), embeddings)
 
-    assert graph.of_type("AUTHORIZES") == ()
+    authorizes = graph.of_type("AUTHORIZES")
+    assert len(authorizes) == 1
+    assert authorizes[0].properties["covers"] is True
     assert graph.of_type("STATED_IN") != ()
 
 

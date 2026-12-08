@@ -23,8 +23,11 @@ build/
 /.relate-tmp/
 *.tmp.rl
 
-# A live run's trace stays on the author's disk and off git (S6): a fifth committed trace
-# would force a bundle rebuild, and m7-reopen L5 measured that rebuild as a different sha256
-# for the same rows. `load_traces` globs `*.json` non-recursively, so `build` and `verify`
-# never see this directory -- pinned by tests/test_record.py, not assumed.
+# A live run lands here first and stays off git until it is admitted deliberately, and the two
+# routes differ (`odd/tasks/data-mass.md` T1, L8): `s5` and `s6` were re-recorded with the current
+# producer and one `--task-id` each, while `s7` was admitted from the bytes already on disk with
+# only `session.task.task_id`, `session.trace_path` and its sidecar's location assigned. A committed trace forces a bundle rebuild, and
+# m7-reopen L5 measured that rebuild as a different sha256 for the same rows. `load_traces` globs
+# `*.json` non-recursively, so `build` and `verify` never see this directory -- pinned by
+# tests/test_record.py, not assumed.
 /traces/live/

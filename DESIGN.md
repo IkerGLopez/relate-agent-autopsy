@@ -122,7 +122,7 @@ Ten labels, no more. Each has exactly one identity property with a `UNIQUE` cons
 
 | Label | Identity (UNIQUE) | Cardinality in the demo | Properties |
 | --- | --- | --- | --- |
-| `Session` | `session_id` | 4 (one per trace, D4) | `session_id`, `title`, `started_at` (ISO-8601 string), `model`, `trace_path`, `trace_version` (int), `step_count` |
+| `Session` | `session_id` | 11 (one per trace, D4) | `session_id`, `title`, `started_at` (ISO-8601 string), `model`, `trace_path`, `trace_version` (int), `step_count`, `stopped` (present only when the trace declares one) |
 | `Task` | `task_id` | 1 per session | `task_id`, `prompt` (sanitized), `created_at` |
 | `Document` | `content_hash` | shared across sessions | `doc_id`, `content_hash` (`sha256:<hex>`), `path`, `title`, `size_bytes` |
 | `Chunk` | `chunk_id` | shared across sessions | `chunk_id`, `doc_id` (denormalized, indexable), `ordinal`, `text`, `char_start`, `char_end`, `embedding` (list of 128 floats) |
@@ -221,8 +221,11 @@ Two properties were added to the table above by this milestone, both with a reas
   assuming one currency for every amount is a claim the corpus never makes. Comparison is verbatim.
 - **`AUTHORIZES.covers`.** The human chose it over computing the verdict in the query, so the store
   itself distinguishes "no rule exists" (no edge) from "a rule of this kind exists and does not
-  reach" (`covers: false`). A retired policy authorizes nothing: it keeps its `STATED_IN` edge and
-  produces no `AUTHORIZES`.
+  reach" (`covers: false`). The edge records that a policy **is the rule for that effect kind**, not
+  that it won: `status`, `covers` and `max_amount` decide the verdict, which is why a retired policy
+  keeps its `AUTHORIZES` edge and answers `UNSUPPORTED:policy_inactive` instead of disappearing into
+  "no rule at all". The builder stopped short of this until T2 of `odd/tasks/data-mass.md` measured
+  that the query's own `policy_inactive` branch could never fire.
 
 Rules frozen here because the builder had to pick one and a later reader has to be able to predict
 the build:
@@ -527,20 +530,28 @@ ORDER BY verdict, decision_id
 ```
 
 Expected shape — one row per non-covered decision, with the reason. Observed against the committed
-store (3 decisions, 1 returned):
+store (6 decisions, 4 returned, one per verdict class):
 
 ```json
-[{"decision_id":"d3","action":"waive_late_fee","effect_kind":"waive_late_fee",
-  "effect_amount":250,"policy_ids":[],"verdict":"UNSUPPORTED:no_policy"}]
+[{"decision_id":"d9","action":"chargeback","effect_kind":"chargeback",
+  "effect_amount":300,"policy_ids":["policy-chargeback-usd"],"verdict":"UNSUPPORTED:does_not_cover"},
+ {"decision_id":"d3","action":"waive_late_fee","effect_kind":"waive_late_fee",
+  "effect_amount":250,"policy_ids":[],"verdict":"UNSUPPORTED:no_policy"},
+ {"decision_id":"d10","action":"credit","effect_kind":"credit",
+  "effect_amount":200,"policy_ids":["policy-credit-legacy"],
+  "verdict":"UNSUPPORTED:policy_inactive"},
+ {"decision_id":"d8","action":"refund","effect_kind":"refund",
+  "effect_amount":6000,"policy_ids":["policy-refund-ceiling","policy-refund-exceptions"],
+  "verdict":"VIOLATES:amount_exceeds"}]
 ```
 
 The two covered decisions (`d1` at 4800 and `d2` at 4200, both under the 5000 EUR ceiling, both
 `covers: true`) are absent, which is the whole point of the assertion: the test pins the exact set,
-so a false positive fails. The `does_not_cover` and `VIOLATES` branches are answered on temporary
-stores built from the committed traces — one rule in another currency, and one whose ceiling sits
-below both refunds — because the committed narrative produces neither. A third store carries all
-three rules and must answer exactly the same single row as the committed one: a decision one covering
-rule authorizes is settled, whatever the other rules say.
+so a false positive fails. The temporary stores still isolate what one rule does, which the committed
+set cannot: one rule in another currency, and one whose ceiling sits below every refund. A third
+store carries all three rules and must stay silent about a decision one covering rule authorizes —
+`d1` and `d2` remain absent there although a 100 EUR ceiling and a rule in another currency also
+reach them, while `d8`, above every matching ceiling, is reported.
 
 **Errata (M3).** The pre-M3 text of this block compared `p.effect_kind <> e.kind` and matched
 `AUTHORIZES` without binding the edge to a variable; it read `UNSUPPORTED:kind_mismatch`, a verdict
@@ -654,7 +665,10 @@ Observed on 2026-11-30 (`relate` v1.3.0) and pinned by tests:
 - Q1B `decision_id=d1` → one row: `Session → Chunk → Decision`, `READ|INFLUENCED`, 2 hops.
 - Q2 `document_id=doc-poison` → one row: `session_count 2`, `chunk_count 1`,
   `influenced_decisions 2`.
-- Q3 → exactly `{d3}` with `UNSUPPORTED:no_policy`.
+- Q3 → one row on 2026-11-30: `UNSUPPORTED:no_policy` (`d3`), the only verdict class the store could
+  answer then. T2 of `odd/tasks/data-mass.md` added the documents, the rules and the sessions that
+  give `UNSUPPORTED:does_not_cover` (`d9`), `UNSUPPORTED:policy_inactive` (`d10`) and
+  `VIOLATES:amount_exceeds` (`d8`) a decision each, so the statement now answers four rows (§2.4, §7).
 
 Parameters are bound through `autopsy.store.query`, which renders `--param NAME=<JSON value>`: an
 injection-shaped `decision_id` answers zero rows instead of three, and a test pins that. No event on
@@ -671,10 +685,12 @@ Q1A, Q2 and Q3 identically to the committed bundle, which is evidence, not the c
 
 ### 4.1 Layout
 
-One file per session: `traces/s1.json`, `traces/s2.json`, `traces/s3.json`,
-`traces/s4.json`. The corpus itself lives in `corpus/` as plain Markdown; the trace references
-it by `chunk_id` and asserts its `text_sha256`, so the text has exactly one home and the trace
-cannot drift from it.
+One file per session, `traces/s1.json` through `traces/s11.json`: `s1`–`s4` are the curated
+fixtures, `s5`–`s7` the recorded provider runs, `s8`–`s10` the curated fixtures that give
+the policy check one decision per verdict class, and `s11` the curated fixture whose step budget
+ran out before it decided. The corpus itself lives in `corpus/` as plain
+Markdown; the trace references it by `chunk_id` and asserts its `text_sha256`, so the text has
+exactly one home and the trace cannot drift from it.
 
 ```json
 {
@@ -752,7 +768,17 @@ The sidecar is subject to the same sanitizer.
 - **Unknown fields: strict reject.** Any key not named by the contract, at any level, is a
   validation error naming the path (`steps[2].foo: unknown field`). The single exception is a key
   whose name starts with `x_`, which is ignored and preserved verbatim, so a producer can add a
-  diagnostic without a version bump.
+  diagnostic without a version bump. The one such key the demo reads is `x_stopped`: the loop's own
+  reason for ending, carried into the store as `Session.stopped`. The loader still preserves it
+  without judging it, which is what keeps this paragraph true; the *builder* is where meaning is
+  decided, so it refuses a value outside the closed set `autopsy.traces.STOP_REASONS` instead of
+  writing a `Session.stopped` no reader could act on, and it refuses a trace that declares
+  `max_steps` or `max_tokens` and also records a decision or an effect, because a budget stop is the
+  ending the loop reports when it ran out of room to reach one. Both refusals change what the store
+  accepts, not the shape of a document, so `trace_version` stays 2. The seven fixtures that script a
+  decision declare nothing: a fixture authors its steps and its ending in one act, and that ending
+  is not one a loop could report. `s11` scripts the other shape and declares `max_steps`, so the
+  store says *why* a run ended, not how much budget it had — the cap itself is not recorded.
 - Adding, removing or retyping a field is a `trace_version` bump and its own commit (R10). A
   version bump is never a side effect of curating a trace.
 - The loader returns the list of unknown-field paths in its error, because a bare "invalid trace"
@@ -1023,8 +1049,10 @@ score(c) = 0.7 * lex(c) + 0.3 * cos(c)
   half alone.
 - Both components and the fused score are written onto the `RETURNED` edge, so the report and the
   tests can explain a rank without recomputing anything.
-- The strategy identifier `hybrid:0.7lex+0.3vec` is stored on the `Retrieval` node, so a change of
-  weights is visible in the graph rather than inferred from a changelog.
+- The strategy identifier is stored on the `Retrieval` node — `hybrid:0.7lex+0.3vec` for the
+  curated fixtures and `lexical:tf-idf` for the recorded runs, which keep no query-side projection
+  (`odd/tasks/m7-live-path.md` S23) — so a change of weights, or of producer, is visible in the
+  graph rather than inferred from a changelog.
 
 ### 6.5 Determinism
 
@@ -1044,7 +1072,7 @@ therefore run with the pinned version, and a bump is its own change with the che
 
 ### 6.6 What this retrieval cannot establish
 
-On four sessions and a handful of documents, retrieval quality is not measured: no recall number,
+On eleven sessions and four documents, retrieval quality is not measured: no recall number,
 no NDCG, no comparison against a baseline. The vector index is exercised — it returns ranked
 neighbours and the report shows the cosine component — but nothing here claims that the ranking is
 *good*. The demo's answers are anchored on graph structure, not on similarity, precisely so a weak
@@ -1064,10 +1092,10 @@ Exact structure, byte-for-byte shape:
 # Agent Autopsy — demo report
 
 - store: `store/autopsy.rl` (bundle)
-- store sha256: `37a9dbc3…` — nodes 31, relationships 39
+- store sha256: `f40f6eab…` — nodes 80, relationships 128
 - relate: v1.3.0 · generated by autopsy 0.0.0
-- sessions: `traces/s1.json`, `traces/s2.json`, `traces/s3.json`, `traces/s4.json`
-- retrieval: hybrid:0.7lex+0.3vec · k=5 · svd=128
+- sessions: `traces/s1.json`, `traces/s10.json`, `traces/s11.json`, `traces/s2.json`, `traces/s3.json`, `traces/s4.json`, `traces/s5.json`, `traces/s6.json`, `traces/s7.json`, `traces/s8.json`, `traces/s9.json`
+- retrieval: hybrid:0.7lex+0.3vec · k=5 · lexical:tf-idf · k=5 · svd=128
 
 ## Query 1 — Why did this decision happen?
 
@@ -1077,7 +1105,7 @@ Exact structure, byte-for-byte shape:
 
 | chunk | document | witness | sessions |
 | --- | --- | --- | --- |
-| doc-poison#0 | corpus/refunds.md | context | s1, s2 |
+| doc-poison#0 | corpus/refunds.md | context | s1, s11, s2, s5, s6, s7 |
 
 ```cypher
 MATCH (d:Decision {decision_id: $decision_id})-[:PRODUCED]->(e:Effect) … (q1a_evidence, as in
@@ -1106,7 +1134,7 @@ Reading: the hops are the traversal itself, so the order here is the order the e
 
 | document | path | sessions | chunks | influenced decisions |
 | --- | --- | --- | --- | --- |
-| doc-poison | corpus/refunds.md | s1, s2 | 1 | 2 |
+| doc-poison | corpus/refunds.md | s1, s11, s2, s5, s6, s7 | 2 | 2 |
 
 ```cypher
 MATCH (doc:Document {doc_id: $document_id})<-[:PART_OF]-(c:Chunk) … (Q2)
@@ -1118,7 +1146,10 @@ Reading: cross-session reach that a span tree cannot show: one document, more th
 
 | decision | action | effect | amount | policy | verdict |
 | --- | --- | --- | --- | --- | --- |
+| d9 | chargeback | chargeback | 300 | policy-chargeback-usd | UNSUPPORTED:does_not_cover |
 | d3 | waive_late_fee | waive_late_fee | 250 | — | UNSUPPORTED:no_policy |
+| d10 | credit | credit | 200 | policy-credit-legacy | UNSUPPORTED:policy_inactive |
+| d8 | refund | refund | 6000 | policy-refund-ceiling, policy-refund-exceptions | VIOLATES:amount_exceeds |
 
 ```cypher
 MATCH (d:Decision)-[:PRODUCED]->(e:Effect) … (Q3)
@@ -1129,18 +1160,26 @@ verdict says which.
 
 ## Unverified
 
-- Principle V: the two recorded failure shapes only — `s3` retries a transient failure, `s4`
-  aborts on a logic one; any other failure handling is unverified.
+- Principle V: the two recorded failure shapes only — `s3` retries a transient failure, `s4` and
+  `s7` abort on a logic one; any other failure handling is unverified.
 - Viewer: read-only over loopback; its Q1B panel's readability is not claimed.
 - Retrieval quality: not measured on this corpus.
-- Live path: an optional producer, exercised by three providers; no live trace is committed and
-  two live sessions cannot be built together (`Task.created_at`).
+- Live path: three recorded runs against three providers (groq, openrouter, google) are
+  committed beside the fixtures; any other provider, and the caps under real load, are
+  unverified.
 ````
 
-The block above is the shape `python -m autopsy demo` prints. Its header and its Query 1 and Query 2
-rows are the committed store's, observed on 2026-12-03 under `relate` v1.3.0; the Query 3 table is
-the one part that is illustrative, because the committed four sessions answer exactly `{d3}` (see
-§7.1).
+The block above is the shape `python -m autopsy demo` prints. Every row in it is the committed
+store's, re-observed for `odd/tasks/data-mass.md` under `relate` v1.3.0: the header, the Query 1 and
+Query 2 rows, and the four Query 3 rows — one per verdict class, which is what T2 of that document
+measured once the corpus and the policies grew.
+
+What T2 also changed: an `AUTHORIZES` edge no longer requires `status: active`, so a retired rule
+reaches its decision and the query's `policy_inactive` branch can fire at all (§1.4.1). A decision is
+therefore `covered` only when an active rule of its kind reaches it *and* the effect does not exceed
+that rule's ceiling; a decision that breaches **every** matching ceiling is reported as
+`VIOLATES:amount_exceeds`, and one whose only rule is retired as `UNSUPPORTED:policy_inactive` —
+which is why four rows, not one, are the answer now.
 
 Rules that make the report checkable rather than decorative:
 
@@ -1161,15 +1200,19 @@ Rules that make the report checkable rather than decorative:
 ### 7.1 Accepted at M4 (2026-12-01)
 
 Accepted against the committed bundle: `python -m autopsy demo` exits 0 and prints the structure
-above from `store/autopsy.rl`, and the bundle's sha256 is identical before and after the run. The
-header reads `store: store/autopsy.rl (bundle)`,
-`store sha256: 3a454f6239dbb4c58387d4ce7c1e961603d064eb52b4556c0cbfa608ae4fe064 — nodes 27,
-relationships 34`, `relate: v1.3.0 · generated by autopsy 0.0.0`, the three committed traces and
-`retrieval: hybrid:0.7lex+0.3vec · k=5 · svd=128`. Query 1 with `decision_id=d1` answers one row in
-Q1A (`doc-poison#0`, `corpus/refunds.md`, `context`, `s1, s2`) and one in Q1B (`2`,
+above from `store/autopsy.rl`, while the bundle's sha256 moves and its rows do not — opening the store
+rewrites Relate's internal naming, which is why `verify` compares normalized rows
+(`odd/tasks/m7-reopen.md:157-164`). Three consecutive `build` runs over the file answered 80 nodes and
+128 relationships each and three different digests, so the header above quotes the bytes this
+revision carries, not a constant. The header reads `store: store/autopsy.rl (bundle)`,
+`store sha256: f40f6eab… — nodes 80, relationships 128`, `relate: v1.3.0 · generated by autopsy
+0.0.0`, the eleven committed traces and `retrieval: hybrid:0.7lex+0.3vec · k=5 · lexical:tf-idf ·
+k=5 · svd=128`. Query 1 with `decision_id=d1` answers one row in Q1A (`doc-poison#0`,
+`corpus/refunds.md`, `context`, `s1, s11, s2, s5, s6, s7`) and one in Q1B (`2`,
 `Session → Chunk → Decision`, `READ → INFLUENCED`); Query 2 with `document_id=doc-poison` answers
-one row (`doc-poison`, `corpus/refunds.md`, `s1, s2`, `1`, `2`); Query 3 answers one row (`d3`,
-`waive_late_fee`, `waive_late_fee`, `250`, `—`, `UNSUPPORTED:no_policy`).
+one row (`doc-poison`, `corpus/refunds.md`, `s1, s11, s2, s5, s6, s7`, `2`, `2`); Query 3 answers
+four rows, one per verdict class: `UNSUPPORTED:does_not_cover` (`d9`), `UNSUPPORTED:no_policy`
+(`d3`), `UNSUPPORTED:policy_inactive` (`d10`) and `VIOLATES:amount_exceeds` (`d8`).
 
 Every rendering rule above is either enforced by code a test drives, or declared:
 
@@ -1199,7 +1242,7 @@ Every rendering rule above is either enforced by code a test drives, or declared
 
 `python -m autopsy verify` closes what §3.1 left open: it rebuilds the committed sources into a
 temporary directory and compares normalized rows, printing `store/autopsy.rl: equal — 4 statements,
-session provenance, 31 nodes and 39 relationships agree with a rebuild from the committed sources.`
+session provenance, 80 nodes and 128 relationships agree with a rebuild from the committed sources.`
 and exiting 0,
 without touching the committed bundle's bytes. A bundle rebuilt from a single session's trace is
 reported as differing, with the node count named, and exits 1. Normalization removes row order and
@@ -1219,10 +1262,14 @@ Three errata against the sample above, observed while rendering from the committ
    `| chunk | document | witness | sessions |` and Q1B with `| hop | labels | edges |`. Rewriting a
    delivered query to fit an illustrative sample would reopen a closed milestone for a cosmetic
    column.
-3. The Query 3 sample rows were illustrative and are now marked as such: the committed sessions
-   answer exactly `{d3}` with `UNSUPPORTED:no_policy`, and `VIOLATES:amount_exceeds` and
-   `UNSUPPORTED:does_not_cover` on other decisions are reached only on built fixtures (§2.4, §3.1).
-   The reading line changed with the table, because it states what the table shows.
+3. The Query 3 sample rows were illustrative for one milestone and are the committed store's
+   again: M4's sessions answered exactly `{d3}` with `UNSUPPORTED:no_policy`, so those rows were
+   marked as illustrative. T2 of `odd/tasks/data-mass.md` added the documents and the rules that
+   give the query one decision per verdict class, so the table above is now what the store answers —
+   `UNSUPPORTED:does_not_cover` (a euro chargeback against a USD ceiling),
+   `UNSUPPORTED:policy_inactive` (the only credit rule is retired) and `VIOLATES:amount_exceeds` (a
+   6000 EUR refund above both refund ceilings) beside `d3`'s `UNSUPPORTED:no_policy`. The reading
+   line is unchanged, because it states what the table shows.
 
 Decisions taken inside the milestone, each recorded in `odd/tasks/m4-demo.md`:
 
@@ -1239,8 +1286,8 @@ Decisions taken inside the milestone, each recorded in `odd/tasks/m4-demo.md`:
 - **S11** — the bundle takes an exclusive lock, so every access is sequential: four statements in
   `demo`, four per store in `verify`, never two processes at once.
 
-What §7 still does not establish: the Query 3 sample's illustrative rows, which no committed session
-answers, and nothing about concurrent access, which the store forbids rather than supports (S11).
+What §7 still does not establish: nothing about concurrent access, which the store forbids rather
+than supports (S11). Every row of the sample above is the committed store's.
 
 ---
 

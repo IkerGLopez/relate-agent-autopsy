@@ -28,7 +28,7 @@ from typing import Any, Mapping, Sequence
 
 from autopsy.corpus import CHUNK_CHARS, CHUNK_OVERLAP, Chunk, Document, chunk_index
 from autopsy.policies import Policy
-from autopsy.traces import Trace
+from autopsy.traces import BUDGET_STOP_REASONS, STOP_REASONS, Trace
 
 #: `DESIGN.md` §6.3. A vector of another length cannot be searched by the index
 #: the DDL declares, so a wrong dimension is a build failure, not a shorter vector.
@@ -323,6 +323,24 @@ class _Builder:
             prompt=str(task["prompt"]),
             **({"created_at": str(task["created_at"])} if "created_at" in task else {}),
         )
+        # §V/S17: why the loop stopped. `record` has written `x_stopped` since the live path
+        # existed, but until the store holds it a session that ran out of its step budget reads
+        # exactly like one that finished without deciding. The trace contract preserves the key
+        # without validating it (§4.2); deciding whether the value means something the store can
+        # represent is this builder's job, so a reason outside the closed set stops the build
+        # instead of becoming a `Session.stopped` no reader could act on. Absent for the seven
+        # fixtures that script a decision and have no ending to declare; `s11` is curated too and
+        # declares one, because the ending is the thing it scripts instead of a decision. A fixture
+        # authors its steps and its ending together and never claims a provider run
+        # (`replay:fixture-1`): the property records an observation, so its absence is never an
+        # inferred ending (principle II).
+        declared = trace.document.get("x_stopped")
+        stopped = declared if isinstance(declared, str) else None
+        if declared is not None and stopped not in STOP_REASONS:
+            self.acc.problems.append(
+                f"{where_session}: x_stopped declares {declared!r}, which is not one of "
+                + ", ".join(repr(reason) for reason in sorted(STOP_REASONS))
+            )
         session_ref = self.acc.node(
             "Session",
             session_id,
@@ -332,6 +350,7 @@ class _Builder:
             trace_path=where_session,
             trace_version=int(trace.document["trace_version"]),
             step_count=len(trace.steps),
+            **({"stopped": stopped} if stopped is not None else {}),
         )
         self.acc.edge("PURSUES", session_ref, task_ref)
 
@@ -346,6 +365,11 @@ class _Builder:
         for index, step in enumerate(trace.steps):
             kind = step["step_type"]
             where = f"{where_session}: {step['step_id']}"
+            if stopped in BUDGET_STOP_REASONS and kind in ("decision", "effect"):
+                self.acc.problems.append(
+                    f"{where}: records the step type {kind!r}, but x_stopped says the session ran"
+                    f" out of its budget ({stopped!r})"
+                )
             if kind == "retrieve":
                 self._retrieve(session_ref, task_ref, index, step, where, read)
             elif kind == "tool_call":
@@ -631,8 +655,11 @@ class _Builder:
                 status=policy.status,
             )
             self.acc.edge("STATED_IN", policy_ref, ("Chunk", policy.chunk_id))
-            if policy.status != "active":
-                continue
+            # The edge records that this policy is the rule for this effect kind, not that it won:
+            # `status`, `covers` and `max_amount` decide the verdict, and Q3's own CASE reads them in
+            # that order. Skipping a retired policy here made `UNSUPPORTED:policy_inactive`
+            # unreachable and left a decision whose only rule was withdrawn looking identical to one
+            # no rule covered at all (`DESIGN.md` §1.4.1, `odd/tasks/data-mass.md` T2).
             for decision_id in sorted(self.effects_by_decision):
                 kind, _, currency = self.effects_by_decision[decision_id]
                 if kind != policy.effect_kind:

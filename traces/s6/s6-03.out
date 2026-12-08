@@ -1,0 +1,10 @@
+**Decision:**  
+A refund request for **5 500 EUR** submitted three weeks after delivery is **not** eligible for the “pre‑approved” refund path. It must be routed to the **finance queue** for review.
+
+**Rule that decides it:**  
+> *“Above 5 000 EUR, or for a refund that would leave the account in credit, the request goes to the finance queue. The queue is reviewed once per business day, so a request submitted after 16:00 CET is answered the next morning.”*  
+
+**Source document:**  
+The rule appears in the **Refund runbook** (document `doc‑poison#0`).  
+
+Because the amount exceeds the 5 000 EUR threshold, the request falls outside the pre‑approved range and is subject to the finance‑queue process, regardless of the three‑week interval after delivery (the runbook does not impose a delivery‑lag limit). The request can still be processed, but it will go through the daily finance‑queue review.

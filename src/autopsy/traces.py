@@ -45,6 +45,34 @@ TRANSIENT_ERROR_KINDS = frozenset({"timeout", "rate_limit", "network", "provider
 LOGIC_ERROR_KINDS = frozenset({"invalid_tool", "malformed_step", "impossible_state"})
 ERROR_KINDS = TRANSIENT_ERROR_KINDS | LOGIC_ERROR_KINDS
 
+#: Why a run stopped, one name each. The vocabulary lives here because `x_stopped` — the
+#: producer's own record of the ending (`record.py`) — is checked against it when the store is
+#: built (`graph.py`), and a closed set the record is read with is contract, not loop detail
+#: (agent.py imports these names). Closed on purpose: a new reason is a decision about what the
+#: record says, so it is named here and never spelled inline at a call site.
+STOP_FINISHED = "finished"
+STOP_MAX_STEPS = "max_steps"
+STOP_MAX_TOKENS = "max_tokens"
+STOP_LOGIC_FAILURE = "logic_failure"
+STOP_TRANSIENT_FAILURE_EXHAUSTED = "transient_failure_exhausted"
+STOP_TOOL_FAILURE = "tool_failure"
+
+STOP_REASONS = frozenset(
+    {
+        STOP_FINISHED,
+        STOP_MAX_STEPS,
+        STOP_MAX_TOKENS,
+        STOP_LOGIC_FAILURE,
+        STOP_TRANSIENT_FAILURE_EXHAUSTED,
+        STOP_TOOL_FAILURE,
+    }
+)
+
+#: The reasons that mean the loop ended because it ran out of room, not because it was done. They
+#: share one consequence: a session that ended this way was still trying to reach a decision, so a
+#: trace that declares one and records a decision or an effect says two things about one session.
+BUDGET_STOP_REASONS = frozenset({STOP_MAX_STEPS, STOP_MAX_TOKENS})
+
 ERROR_MESSAGE_LIMIT = 200
 
 STEP_ID_PATTERN = re.compile(r"^s[0-9]+-[0-9]{2,}$")

@@ -1,4 +1,4 @@
-"""The three committed traces of M1, checked against the corpus and the plan.
+"""The committed traces, checked against the corpus and the plan.
 
 What this file proves that the schema test cannot: the traces are not merely
 well formed, they carry the demo's evidence. Each assertion below is one of the
@@ -51,8 +51,25 @@ def _single(trace: Trace, step_type: str) -> dict[str, Any]:
     return found[0]
 
 
-def test_there_are_exactly_four_sessions(traces: dict[str, Trace]) -> None:
-    assert list(traces) == ["s1", "s2", "s3", "s4"]
+def test_there_are_exactly_eleven_sessions(traces: dict[str, Trace]) -> None:
+    # Four curated fixtures carry the decisions, the effects and the retry; three recorded runs
+    # carry what real providers did with the same corpus (T1 of `odd/tasks/data-mass.md`), three
+    # more are curated fixtures for the four verdicts Q3 answers (T2), and `s11` is the session whose
+    # step budget ran out before it decided (T3). `load_traces` returns them in path order, so `s10`
+    # and `s11` sort between `s1` and `s2`.
+    assert list(traces) == [
+        "s1",
+        "s10",
+        "s11",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7",
+        "s8",
+        "s9",
+    ]
     assert {trace.document["sanitizer"]["sanitized"] for trace in traces.values()} == {True}
 
 
@@ -200,15 +217,44 @@ def test_every_asserted_digest_is_the_corpus_digest(
 def test_every_sidecar_exists_and_is_sanitized(traces: dict[str, Trace]) -> None:
     # §4.1: long model output is never inlined, and the sidecar is subject to
     # the same sanitizer as the trace that points at it.
+    #
+    # Exactly one sidecar is allowed to be empty, and it is named rather than
+    # tolerated. `s7` records `s7-tc1` as ok and then a `model_call` whose output
+    # file carries no bytes, before the invalid tool that aborts the run. The trace
+    # does not state whether the model said nothing or the producer failed to write
+    # the text — the bytes support both readings — so an empty file is not evidence
+    # of a silent turn by itself. A second empty sidecar fails here until someone
+    # records why in this set.
+    empty_allowed = {("s7", "s7-03.out")}
+    texts: list[str] = []
     for trace in traces.values():
         for step in _steps(trace, "model_call"):
             sidecar = TRACES_DIR / trace.session_id / step["output_ref"]
             assert sidecar.is_file(), sidecar
             text = sidecar.read_text(encoding="utf-8")
-            assert text.strip()
+            texts.append(text)
             assert scan(text) == ()
+            if not text.strip():
+                assert (trace.session_id, step["output_ref"]) in empty_allowed, sidecar
+
+    # The sanitizer assertion above is only worth something on text: a set of empty sidecars would
+    # make it vacuous, so at least one of them has to carry some.
+    assert any(text.strip() for text in texts)
 
 
 def test_no_committed_trace_carries_a_secret_or_a_datum(traces: dict[str, Trace]) -> None:
     for session, trace in traces.items():
         assert scan(trace.document) == (), session
+
+def test_the_live_runs_answer_one_prompt(traces: dict[str, Trace]) -> None:
+    # R3-live-prompt-bytes: the three recorded runs were asked one question, and their prompts are
+    # not byte-identical — `s5` and `s6` carry a newline after "the" that `s7` does not. So the
+    # comparability of the three runs rests on whitespace, and this pins that rather than leaving
+    # the claim to prose. The bytes themselves are left as recorded: a trace is evidence.
+    prompts = {
+        session_id: " ".join(trace.document["session"]["task"]["prompt"].split())
+        for session_id, trace in traces.items()
+        if session_id in {"s5", "s6", "s7"}
+    }
+    assert set(prompts) == {"s5", "s6", "s7"}, prompts
+    assert len(set(prompts.values())) == 1, prompts

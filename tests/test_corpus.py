@@ -273,12 +273,19 @@ def test_the_committed_corpus_carries_the_demo_evidence() -> None:
     # it out, the fan-out query would still run and quietly return less.
     documents = load_corpus(CORPUS_DIR)
 
-    assert [document.doc_id for document in documents] == ["doc-poison", "shipping-faq"]
+    assert [document.doc_id for document in documents] == [
+        "chargeback-runbook",
+        "refund-exceptions",
+        "doc-poison",
+        "shipping-faq",
+    ]
 
     index = chunk_index(documents)
     assert "5000 EUR" in index["doc-poison#0"].text
     assert "pre-approved" in index["doc-poison#0"].text
     assert "shipping-faq#0" in index
+    assert "chargeback-runbook#0" in index
+    assert "refund-exceptions#1" in index
 
     for chunk in index.values():
         assert chunk.text_sha256 == text_sha256(chunk.text)

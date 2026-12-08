@@ -464,3 +464,25 @@ def test_an_empty_directory_is_an_error_not_an_empty_store(tmp_path: Path) -> No
         load_traces(tmp_path)
 
     assert "no trace files" in str(raised.value)
+
+
+def test_a_secret_shaped_error_message_is_refused(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    # R1-s7-error-message-provider-bytes: `s7` shows that a provider's own words land in
+    # `error_message`, which makes it the field most likely to carry a credential into a committed
+    # trace. §VI is not narrower for sitting in an error, so the refusal is pinned here instead of
+    # being assumed from the trace-level scan. It is `SanitizationError`, not `TraceError`: the gate
+    # fires while the document is being scrubbed, before the contract is asked.
+    error_step = next(step for step in sample_trace["steps"] if step["step_type"] == "error")
+    error_step["error_message"] = "provider rejected the key ghp_" + "a" * 24
+    path = write_trace(tmp_path, sample_trace)
+
+    with pytest.raises(SanitizationError) as raised:
+        load_trace(path)
+
+    # Asserted on the finding's own fields, not on its rendered sentence: rewording the report must
+    # not turn this red while the gate still refuses the same thing.
+    [finding] = raised.value.findings
+    assert finding.path == f"steps[{sample_trace['steps'].index(error_step)}].error_message"
+    assert finding.rule == "github-token"

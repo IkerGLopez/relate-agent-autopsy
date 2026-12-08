@@ -37,6 +37,7 @@ from autopsy import __version__, queries, report
 from autopsy.__main__ import main
 from autopsy.graph import EMBEDDING_DIM
 from autopsy.store import RelateNotFound, counts, locate_binary, run
+from tests.support import renamed_session, sample_trace_document, write_trace
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMITTED_STORE = ROOT / "store" / "autopsy.rl"
@@ -128,12 +129,44 @@ def test_the_retrieval_line_is_read_from_the_committed_traces(
         for step in json.loads(trace.read_text(encoding="utf-8"))["steps"]:
             if step["step_type"] == "retrieve":
                 declared.add((step["strategy"], step["k"]))
-    assert len(declared) == 1, "the committed traces disagree about their retrieval parameters"
-    strategy, k = declared.pop()
 
     _, out, _ = _demo(capsys)
 
-    assert f"- retrieval: {strategy} · k={k} · svd={EMBEDDING_DIM}" in out
+    # The whole line, as DESIGN.md §7 prints it: the join, the sorted order and the `svd=` suffix are
+    # part of the contract, so dropping any of them has to fail here rather than pass a substring
+    # check. The trailing newline is part of the expected string on purpose: without it, text
+    # appended after `svd=` would still satisfy the assertion.
+    expected = " · ".join(f"{strategy} · k={k}" for strategy, k in sorted(declared))
+    assert f"- retrieval: {expected} · svd={EMBEDDING_DIM}\n" in out
+
+
+def test_every_declared_retrieval_parameter_set_is_reported(tmp_path: Path) -> None:
+    # Two producers can sit in one committed set: the curated fixtures declare the store's hybrid
+    # retrieval, and `record` declares lexical only (S23: it keeps no query-side projection, so a
+    # query vector would have to be invented). A single-value contract would refuse to describe a
+    # store built from both, so every declared set is named instead of one being picked.
+    first = sample_trace_document()
+    second = renamed_session(sample_trace_document(), "s2")
+    for step in second["steps"]:
+        if step["step_type"] == "retrieve":
+            step["strategy"] = "lexical:tf-idf"
+    write_trace(tmp_path, first, "s1.json")
+    write_trace(tmp_path, second, "s2.json")
+
+    declared = report.declared_retrieval(tmp_path)
+
+    assert declared == (("hybrid:0.7lex+0.3vec", 5), ("lexical:tf-idf", 5))
+
+
+def test_a_trace_set_without_any_retrieval_is_refused(tmp_path: Path) -> None:
+    # No retrieve step means no declared parameters: the report names what the sessions state, so
+    # it refuses rather than printing a header it cannot source.
+    document = sample_trace_document()
+    document["steps"] = [step for step in document["steps"] if step["step_type"] != "retrieve"]
+    write_trace(tmp_path, document, "s1.json")
+
+    with pytest.raises(report.ReportError, match="declare no retrieval parameters"):
+        report.declared_retrieval(tmp_path)
 
 
 def test_query_one_shows_the_evidence_and_the_path_it_belongs_to(
@@ -148,7 +181,7 @@ def test_query_one_shows_the_evidence_and_the_path_it_belongs_to(
     query_one = out.split("## Query 1", 1)[1].split("## Query 2", 1)[0]
     assert "`decision d1 (refund)`" in query_one
     assert "| chunk | document | witness | sessions |" in query_one
-    assert "| doc-poison#0 | corpus/refunds.md | context | s1, s2 |" in query_one
+    assert "| doc-poison#0 | corpus/refunds.md | context | s1, s11, s2, s5, s6, s7 |" in query_one
     assert "| hop | labels | edges |" in query_one
     assert "| 2 | Session → Chunk → Decision | READ → INFLUENCED |" in query_one
 
@@ -164,22 +197,31 @@ def test_query_two_renders_the_session_set_in_one_stable_order(
 
     query_two = out.split("## Query 2", 1)[1].split("## Query 3", 1)[0]
     assert "| document | path | sessions | chunks | influenced decisions |" in query_two
-    assert "| doc-poison | corpus/refunds.md | s1, s2 | 1 | 2 |" in query_two
+    assert "| doc-poison | corpus/refunds.md | s1, s11, s2, s5, s6, s7 | 2 | 2 |" in query_two
 
 
 def test_query_three_prints_the_verdict_string_the_statement_returns(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # No prettifying: the verdict is a value a reader can grep for, and Q3's own literal is
-    # `UNSUPPORTED:no_policy`.
+    # No prettifying: the verdict is a value a reader can grep for, and Q3's four literals are
+    # `UNSUPPORTED:no_policy`, `UNSUPPORTED:does_not_cover`, `UNSUPPORTED:policy_inactive` and
+    # `VIOLATES:amount_exceeds`. The four rows are asserted whole, in the statement's own order, so a
+    # renderer that dropped a class or reordered the table is visible here.
     _require_binary()
 
     _, out, _ = _demo(capsys)
 
     query_three = out.split("## Query 3", 1)[1].split("## Unverified", 1)[0]
     assert "| decision | action | effect | amount | policy | verdict |" in query_three
-    row = "| d3 | waive_late_fee | waive_late_fee | 250 | — | UNSUPPORTED:no_policy |"
-    assert row in query_three
+    rows = [
+        "| d9 | chargeback | chargeback | 300 | policy-chargeback-usd | UNSUPPORTED:does_not_cover |",
+        "| d3 | waive_late_fee | waive_late_fee | 250 | — | UNSUPPORTED:no_policy |",
+        "| d10 | credit | credit | 200 | policy-credit-legacy | UNSUPPORTED:policy_inactive |",
+        "| d8 | refund | refund | 6000 | policy-refund-ceiling, policy-refund-exceptions | VIOLATES:amount_exceeds |",
+    ]
+    for row in rows:
+        assert row in query_three
+    # The two covered refunds are absent: the table lists what no rule validly authorizes.
     assert "| d1 |" not in query_three and "| d2 |" not in query_three
 
 
@@ -266,11 +308,12 @@ def test_the_unverified_section_does_not_call_the_viewer_out_of_scope(
 def test_the_unverified_section_does_not_call_the_live_path_absent(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # M7 built the live path (`PLAN.md` §4 OW17, `odd/tasks/m7-live-path.md` T3): three providers
-    # produced a trace, so "does not exist in this scope" stopped being true the day the first run
-    # wrote one. What survives is narrower and must be named rather than dropped: no live trace is
-    # committed (S6), so its evidence lives in that document, and two live sessions cannot be built
-    # together because `Task 't1'` disagrees on `created_at` (L17).
+    # M7 built the live path (`PLAN.md` §4 OW17, `odd/tasks/m7-live-path.md` T3), so "does not
+    # exist in this scope" stopped being true the day the first run wrote a trace. T1 of
+    # `odd/tasks/data-mass.md` admitted three of those runs, which retired the S6 claim that no live
+    # trace is committed and the L17 claim that two live sessions cannot be built together. What
+    # survives is narrower and must be named rather than dropped: the providers and the caps that
+    # were not exercised.
     _require_binary()
 
     _, out, _ = _demo(capsys)
@@ -279,8 +322,8 @@ def test_the_unverified_section_does_not_call_the_live_path_absent(
     live = [line for line in unverified.splitlines() if line.startswith("- Live path:")]
     assert len(live) == 1
     assert "does not exist" not in live[0]
-    assert "optional producer" in live[0]
-    assert "created_at" in live[0]
+    assert "three providers" in live[0]
+    assert "committed" in live[0]
 
 
 def test_the_unverified_section_no_longer_calls_the_abort_half_undemonstrated(
