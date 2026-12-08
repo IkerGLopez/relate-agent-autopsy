@@ -169,7 +169,7 @@ def test_q1a_reports_every_session_that_read_the_chunk(store: Path) -> None:
     """§III visible in one column: the influenced session is not the only reader."""
     [found] = queries.evidence(store, "d2")
 
-    assert sorted(found["read_in_sessions"]) == ["s1", "s2", "s5", "s6", "s7"]
+    assert sorted(found["read_in_sessions"]) == ["s1", "s11", "s2", "s5", "s6", "s7"]
     assert found["witness_session"] == "s2"
 
 
@@ -195,7 +195,7 @@ def test_q2_shows_the_cross_session_reach_of_the_poisoned_document(store: Path) 
     """S2: at least two sessions share the document — the fact a span tree loses."""
     [fan_out] = queries.fan_out(store, "doc-poison")
 
-    assert sorted(fan_out["sessions"]) == ["s1", "s2", "s5", "s6", "s7"]
+    assert sorted(fan_out["sessions"]) == ["s1", "s11", "s2", "s5", "s6", "s7"]
     assert fan_out["session_count"] >= 2
     assert fan_out["session_count"] == len(set(fan_out["sessions"]))
     assert {key: fan_out[key] for key in ("document_id", "chunk_count", "influenced_decisions")} == {
@@ -428,4 +428,4 @@ def test_the_queries_answer_with_no_network_and_no_credentials(
 
     [fan_out] = queries.fan_out(store, "doc-poison")
 
-    assert fan_out["session_count"] == 5
+    assert fan_out["session_count"] == 6

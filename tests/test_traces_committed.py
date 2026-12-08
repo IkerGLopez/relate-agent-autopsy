@@ -51,14 +51,16 @@ def _single(trace: Trace, step_type: str) -> dict[str, Any]:
     return found[0]
 
 
-def test_there_are_exactly_ten_sessions(traces: dict[str, Trace]) -> None:
+def test_there_are_exactly_eleven_sessions(traces: dict[str, Trace]) -> None:
     # Four curated fixtures carry the decisions, the effects and the retry; three recorded runs
-    # carry what real providers did with the same corpus (T1 of `odd/tasks/data-mass.md`), and three
-    # more are curated fixtures for the four verdicts Q3 answers (T2). `load_traces` returns them in
-    # path order, so `s10` sorts between `s1` and `s2`.
+    # carry what real providers did with the same corpus (T1 of `odd/tasks/data-mass.md`), three
+    # more are curated fixtures for the four verdicts Q3 answers (T2), and `s11` is the session whose
+    # step budget ran out before it decided (T3). `load_traces` returns them in path order, so `s10`
+    # and `s11` sort between `s1` and `s2`.
     assert list(traces) == [
         "s1",
         "s10",
+        "s11",
         "s2",
         "s3",
         "s4",

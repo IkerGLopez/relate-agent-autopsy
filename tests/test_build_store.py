@@ -382,12 +382,13 @@ def test_the_manifest_records_the_counts_and_the_sources() -> None:
     recorded = manifest(graph, traces, documents, policies, Path("store/autopsy.rl"))
 
     assert recorded["store"] == "autopsy.rl"
-    assert recorded["counts"] == {"nodes": 76, "relationships": 123}
+    assert recorded["counts"] == {"nodes": 80, "relationships": 128}
     assert recorded["nodes_by_label"]["Chunk"] == 8
     assert recorded["edges_by_type"]["AUTHORIZES"] == 8
     assert [trace["session_id"] for trace in recorded["sources"]["traces"]] == [
         "s1",
         "s10",
+        "s11",
         "s2",
         "s3",
         "s4",
@@ -400,6 +401,7 @@ def test_the_manifest_records_the_counts_and_the_sources() -> None:
     assert [trace["path"] for trace in recorded["sources"]["traces"]] == [
         "traces/s1.json",
         "traces/s10.json",
+        "traces/s11.json",
         "traces/s2.json",
         "traces/s3.json",
         "traces/s4.json",

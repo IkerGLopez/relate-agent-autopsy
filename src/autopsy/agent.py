@@ -54,31 +54,25 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol, Sequence
 
-from autopsy.traces import ERROR_KINDS, ERROR_MESSAGE_LIMIT, LOGIC_ERROR_KINDS, TRANSIENT_ERROR_KINDS
-
-#: The members of :data:`STOP_REASONS`, one name each. :func:`run` returns these and never a bare
-#: literal, so renaming one is a single edit and a typo is a ``ValueError`` from
-#: :class:`RunResult` instead of a record a reader has to interpret (S17, advisory
-#: ``R3-stop-reasons-unused``).
-STOP_FINISHED = "finished"
-STOP_MAX_STEPS = "max_steps"
-STOP_MAX_TOKENS = "max_tokens"
-STOP_LOGIC_FAILURE = "logic_failure"
-STOP_TRANSIENT_FAILURE_EXHAUSTED = "transient_failure_exhausted"
-STOP_TOOL_FAILURE = "tool_failure"
-
-#: Why a run stopped. Closed on purpose: a new reason is a decision about what the record says, so it
-#: is named here and not spelled inline at a call site.
-STOP_REASONS = frozenset(
-    {
-        STOP_FINISHED,
-        STOP_MAX_STEPS,
-        STOP_MAX_TOKENS,
-        STOP_LOGIC_FAILURE,
-        STOP_TRANSIENT_FAILURE_EXHAUSTED,
-        STOP_TOOL_FAILURE,
-    }
+from autopsy.traces import (
+    ERROR_KINDS,
+    ERROR_MESSAGE_LIMIT,
+    LOGIC_ERROR_KINDS,
+    STOP_FINISHED,
+    STOP_LOGIC_FAILURE,
+    STOP_MAX_STEPS,
+    STOP_MAX_TOKENS,
+    STOP_REASONS,
+    STOP_TOOL_FAILURE,
+    STOP_TRANSIENT_FAILURE_EXHAUSTED,
+    TRANSIENT_ERROR_KINDS,
 )
+
+#: The stop vocabulary (:data:`autopsy.traces.STOP_REASONS`) is imported above rather than declared
+#: here: it is what a trace's `x_stopped` is validated against, so the contract owns it and the loop
+#: fills it. :func:`run` returns those names and never a bare literal, so renaming one is a single
+#: edit and a typo is a ``ValueError`` from :class:`RunResult` instead of a record a reader has to
+#: interpret (S17, advisory ``R3-stop-reasons-unused``).
 
 #: The default backoff pattern, in milliseconds. Two retries, the same shape `s3` records.
 DEFAULT_BACKOFF_MS = (1000, 4000)

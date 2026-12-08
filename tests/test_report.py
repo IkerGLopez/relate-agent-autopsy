@@ -181,7 +181,7 @@ def test_query_one_shows_the_evidence_and_the_path_it_belongs_to(
     query_one = out.split("## Query 1", 1)[1].split("## Query 2", 1)[0]
     assert "`decision d1 (refund)`" in query_one
     assert "| chunk | document | witness | sessions |" in query_one
-    assert "| doc-poison#0 | corpus/refunds.md | context | s1, s2, s5, s6, s7 |" in query_one
+    assert "| doc-poison#0 | corpus/refunds.md | context | s1, s11, s2, s5, s6, s7 |" in query_one
     assert "| hop | labels | edges |" in query_one
     assert "| 2 | Session → Chunk → Decision | READ → INFLUENCED |" in query_one
 
@@ -197,7 +197,7 @@ def test_query_two_renders_the_session_set_in_one_stable_order(
 
     query_two = out.split("## Query 2", 1)[1].split("## Query 3", 1)[0]
     assert "| document | path | sessions | chunks | influenced decisions |" in query_two
-    assert "| doc-poison | corpus/refunds.md | s1, s2, s5, s6, s7 | 2 | 2 |" in query_two
+    assert "| doc-poison | corpus/refunds.md | s1, s11, s2, s5, s6, s7 | 2 | 2 |" in query_two
 
 
 def test_query_three_prints_the_verdict_string_the_statement_returns(

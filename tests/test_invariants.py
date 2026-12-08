@@ -57,8 +57,8 @@ POLICIES_PATH = ROOT / "policies" / "policies.json"
 #: What the committed traces, corpus and policies produce, node by node and edge
 #: by edge (`python -m autopsy build` reports the same two numbers, S1). Pinned
 #: here because an invariant suite against an empty store proves nothing.
-NODES = 76
-EDGES = 123
+NODES = 80
+EDGES = 128
 
 # -- the invariant queries, as `DESIGN.md` §3 prints them -------------------
 
@@ -312,11 +312,12 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
     # tool — and the statement does not order that tie, so the row *content* is compared as a
     # multiset. Pinning which of the two the engine returns first would assert an order no contract
     # promises, and the store's own row order is not stable across rebuilds (m7-reopen L5).
-    # `ORDER BY task, attempt` sorts `task_id` as text, so the ten sessions come back as
-    # `t1, t10, t2, … t9` — the order the engine produced, recorded here rather than assumed.
+    # `ORDER BY task, attempt` sorts `task_id` as text, so the eleven sessions come back as
+    # `t1, t10, t11, t2, … t9` — the order the engine produced, recorded here rather than assumed.
     assert [(row["task"], row["attempt"]) for row in rows] == [
         ("t1", 1),
         ("t10", 1),
+        ("t11", 1),
         ("t2", 1),
         ("t3", 1),
         ("t3", 2),
@@ -340,6 +341,7 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
             ("ok", None, None),
             ("ok", None, None),
             ("error", "invalid_tool", None),
+            ("ok", None, None),
             ("ok", None, None),
             ("ok", None, None),
             ("ok", None, None),
@@ -502,6 +504,7 @@ def test_two_builds_answer_every_query_identically(tmp_path: Path) -> None:
             {"session": "s8", "steps": 5},
             {"session": "s9", "steps": 5},
             {"session": "s10", "steps": 5},
+            {"session": "s11", "steps": 3},
         ]
     )
 

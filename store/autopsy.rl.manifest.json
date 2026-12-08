@@ -1,21 +1,21 @@
 {
   "counts": {
-    "nodes": 76,
-    "relationships": 123
+    "nodes": 80,
+    "relationships": 128
   },
   "edges_by_type": {
     "AUTHORIZES": 8,
-    "CALLED": 12,
+    "CALLED": 13,
     "DECIDED": 6,
     "INFLUENCED": 6,
     "MENTIONS": 6,
     "PART_OF": 8,
-    "PERFORMED": 10,
+    "PERFORMED": 11,
     "PRODUCED": 6,
-    "PURSUES": 10,
-    "READ": 23,
+    "PURSUES": 11,
+    "READ": 24,
     "RETRIED_AS": 1,
-    "RETURNED": 23,
+    "RETURNED": 24,
     "STATED_IN": 4
   },
   "format": "autopsy-store-manifest/1",
@@ -27,10 +27,10 @@
     "Effect": 6,
     "Entity": 6,
     "Policy": 4,
-    "Retrieval": 10,
-    "Session": 10,
-    "Task": 10,
-    "ToolCall": 12
+    "Retrieval": 11,
+    "Session": 11,
+    "Task": 11,
+    "ToolCall": 13
   },
   "sources": {
     "corpus": [
@@ -108,6 +108,12 @@
         "path": "traces/s10.json",
         "session_id": "s10",
         "steps": 5,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s11.json",
+        "session_id": "s11",
+        "steps": 3,
         "trace_version": 2
       },
       {

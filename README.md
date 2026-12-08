@@ -19,8 +19,8 @@ The words this README uses, one line each, because a stranger meets them in the 
 are used:
 
 - **Session** — one agent run: one task and the steps taken to answer it, ending either in the
-  decision it committed to or in the failure that ended it. The demo has ten (`s1`–`s10`), each
-  with its own committed trace — seven curated fixtures and three recorded provider runs — and
+  decision it committed to or in the failure that ended it. The demo has eleven (`s1`–`s11`), each
+  with its own committed trace — eight curated fixtures and three recorded provider runs — and
   nothing is shared between them except the nodes they touched — which is the point.
 - **Trace** — the sanitized JSON record of one session (`traces/s1.json`). The store is built from
   traces, never from a live model call, so the whole demo replays offline.
@@ -64,9 +64,9 @@ That gives three questions, and each one is a query file in `queries/` run again
 
 | Question | Query | Bound parameter | Answer on the committed store |
 | --- | --- | --- | --- |
-| **1. Why did this decision happen?** — the evidence behind it, and where each chunk came from | `queries/q1a_evidence.cypher` | `decision_id=d1` | 1 row: `doc-poison#0`, `corpus/refunds.md`, witness `context`, read by `s1, s2, s5, s6, s7` |
+| **1. Why did this decision happen?** — the evidence behind it, and where each chunk came from | `queries/q1a_evidence.cypher` | `decision_id=d1` | 1 row: `doc-poison#0`, `corpus/refunds.md`, witness `context`, read by `s1, s11, s2, s5, s6, s7` |
 | **1b. The same support as one ordered path** | `queries/q1b_chain.cypher` | `decision_id=d1` | 1 row: 2 hops, `Session → Chunk → Decision`, `READ → INFLUENCED` |
-| **2. Which sessions share the poisoned document?** — contamination fan-out across sessions | `queries/q2_fanout.cypher` | `document_id=doc-poison` | 1 row: `doc-poison`, `corpus/refunds.md`, sessions `s1, s2, s5, s6, s7`, 2 chunks, 2 influenced decisions |
+| **2. Which sessions share the poisoned document?** — contamination fan-out across sessions | `queries/q2_fanout.cypher` | `document_id=doc-poison` | 1 row: `doc-poison`, `corpus/refunds.md`, sessions `s1, s11, s2, s5, s6, s7`, 2 chunks, 2 influenced decisions |
 | **3. Which decisions have no valid policy?** — absent, inactive, not covering, or over the ceiling | `queries/q3_uncovered.cypher` | none | 4 rows, one per verdict class: `d9` chargeback 300 → `UNSUPPORTED:does_not_cover`; `d3` waive_late_fee 250 → `UNSUPPORTED:no_policy`; `d10` credit 200 → `UNSUPPORTED:policy_inactive`; `d8` refund 6000 → `VIOLATES:amount_exceeds` |
 
 Question 2 is the one a per-session span tree cannot answer: it is a property of several sessions at
@@ -78,7 +78,7 @@ Two declarations, because this is a demonstration and not a product:
 - **The agent is deliberately shallow, and its reasoning is deliberately shallow.** No claim is made
   that it is safe, correct, representative, or that it detects prompt injection. The value is the
   graph, not the model.
-- **The scale is ten sessions.** It is enough to show cross-session reach and the four policy
+- **The scale is eleven sessions.** It is enough to show cross-session reach and the four policy
   verdicts; it is not a benchmark, and nothing here measures retrieval quality (see *What is
   unverified*).
 
@@ -125,7 +125,7 @@ uv run pytest -q                # 5. the suite (343 passed; see PLAN.md §3 M7 f
 
 What you should see, in the same order: `demo` prints a provenance header, the three sections with
 their Cypher, and an `Unverified` list, exiting 0; `verify` prints
-`store/autopsy.rl: equal — 4 statements, session provenance, 76 nodes and 123 relationships agree with a rebuild from the committed sources.`;
+`store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree with a rebuild from the committed sources.`;
 `pytest` is green without a network and without a `relate` binary, because the tests that need the CLI
 drive a stand-in process. The bundle's sha256 is identical before and after `demo`: the report reads
 the committed store, it never rebuilds it. Only step 1 touches the network — it resolves the locked

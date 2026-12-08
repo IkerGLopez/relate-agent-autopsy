@@ -108,10 +108,10 @@ def test_the_committed_traces_build_one_graph_of_one_node_per_identity() -> None
         "Effect": 6,
         "Entity": 6,
         "Policy": 4,
-        "Retrieval": 10,
-        "Session": 10,
-        "Task": 10,
-        "ToolCall": 12,
+        "Retrieval": 11,
+        "Session": 11,
+        "Task": 11,
+        "ToolCall": 13,
     }
     # §III: s1 and s2 both read doc-poison#0, and that is one node, not two.
     assert graph.node("Chunk", "doc-poison#0") is not None
@@ -135,11 +135,12 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     read = graph.of_type("READ")
     pairs = {(edge.source[1], edge.target[1]) for edge in read}
     # The four fixtures read one chunk each; the three recorded runs retrieved all five of the two
-    # committed documents, and the three T2 fixtures read the two new documents, so the poisoned
-    # document is read by five sessions and the set is twenty-three rows, not four.
-    assert len(pairs) == 23
+    # committed documents, the three T2 fixtures read the two new documents, and `s11` reads the
+    # poisoned document again before its budget ran out, so the set is twenty-four rows, not four.
+    assert len(pairs) == 24
     assert {source for source, _ in pairs} == {
         "s1",
+        "s11",
         "s2",
         "s3",
         "s4",
@@ -187,6 +188,37 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     assert [(edge.source[1], edge.target[1], edge.properties["backoff_ms"]) for edge in retried] == [
         ("s3-tc1", "s3-tc2", 2000)
     ]
+
+
+def test_a_session_that_declares_its_stop_reason_has_one_in_the_store(tmp_path: Path) -> None:
+    # §V/S17: `record` writes `x_stopped`; the store is where a reader can see it without opening
+    # the trace. A session that ran out of its step budget carries no decision, because deciding is
+    # what the budget ran out before, so the declaration and the steps agree.
+    def budget_stop(document: dict) -> None:
+        document["x_stopped"] = "max_steps"
+        document["steps"] = [
+            step for step in document["steps"] if step["step_type"] not in {"decision", "effect"}
+        ]
+
+    traces, documents, chunks, embeddings = _fixture(tmp_path, budget_stop)
+
+    graph = build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    session = graph.node("Session", "s1")
+    assert session is not None
+    assert session.properties["stopped"] == "max_steps"
+
+
+def test_a_silent_trace_gets_no_stop_reason_invented_for_it(tmp_path: Path) -> None:
+    # Principle II: provenance is observed or absent. A curated fixture ran no loop, so it has no
+    # ending to record, and the property is missing rather than assumed to be "finished".
+    traces, documents, chunks, embeddings = _fixture(tmp_path)
+
+    graph = build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    session = graph.node("Session", "s1")
+    assert session is not None
+    assert "stopped" not in session.properties
 
 
 def test_the_aborting_sessions_failed_call_is_its_last_step_node() -> None:

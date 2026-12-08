@@ -217,3 +217,56 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   verify` → `equal — 4 statements, session provenance, 76 nodes and 123 relationships agree with a
   rebuild from the committed sources.` The bundle was rebuilt last, after every read, and its digest
   is `96a377cc…` — the value `DESIGN.md` §7 quotes.
+- **L16** — T3 stopped before it wrote a trace, because what S6 asks the store to show is not
+  expressible today. `src/autopsy/record.py:488` already writes the loop's own reason as
+  `"x_stopped": result.stop_reason`, and `src/autopsy/traces.py:54,237` preserves every `x_`-prefixed
+  key without validating it — so `trace_version: 2` *does* permit a session-level stop reason, and
+  `traces/s7.json:128` already carries `x_stopped: "logic_failure"`. The builder never reads it:
+  `src/autopsy/graph.py:315-334` creates the `Session` node from `title`, `started_at`, `model`,
+  `trace_path`, `trace_version` and `step_count`, and nothing in `queries/` or `report.py` mentions a
+  stop. Measured, not inferred: a probe build of `s1`-`s10` with `s1` patched to declare
+  `x_stopped: "max_steps"` succeeded (76 nodes / 123 edges, exit 0), the store's `Session` nodes carry
+  exactly `model, session_id, started_at, step_count, title, trace_path, trace_version`, and a
+  store-wide scan for any property key containing `stop` returns nothing. A committed `s11` would
+  therefore assert "ran out of budget" in a JSON file the graph never reads — a comment, not evidence
+  (§I.1) — and would move 76/123 and every pinned count for no forensic gain. Three ways to make it
+  true, none of them taken without the human's decision: **(a)** materialize the producer's existing
+  `x_stopped` onto the `Session` node, mirroring how `created_at` is added at `graph.py:318` — cheapest,
+  but only the sessions a producer wrote carry it, so `s1`-`s4` and `s8`-`s10` stay silent and the hole
+  is per session; **(b)** promote it into the `session` object of the contract
+  (`traces.py:141-152`), which is a `trace_version` bump to 3 under R10 and makes every committed trace
+  declare how it ended; **(c)** make it a graph fact — a `Stop` label plus its edge, added to
+  `IDENTITIES` (`graph.py:42-53`), `EDGE_NAMES` (`:56-70`) and `DESIGN.md` §1.2-§1.3 — the only option
+  a query can traverse. No trace, no corpus document, no policy and no pinned number was touched; the
+  working copy of the bundle was not rebuilt, because a read that changes nothing must not change its
+  bytes (L7). The human's decision, their selection verbatim: *"Sí, (a) como lo describiste"* —
+  route (a) adopted, with the consistency check that makes the field a checked fact rather than
+  a note, and `s11` as the only new trace.
+- **L17** — T3 landed on route (a). `autopsy.traces` now owns the closed stop vocabulary
+  (`STOP_REASONS`, moved out of `agent.py`, which imports it — the same dependency `ERROR_KINDS`
+  already had) and `_check_declared_stop` refuses a value outside it and a `max_steps` trace that
+  also records a decision or an effect. `graph.py` carries the declared reason onto the `Session`
+  node as `stopped`, present only when the trace declares one. Measured on the rebuilt store: **80
+  nodes / 128 relationships** (was 76/123), eleven sessions, `stopped` on `s5` and `s6`
+  (`finished`), `s7` (`logic_failure`) and `s11` (`max_steps`), absent for the seven curated
+  fixtures that ran no loop. `AUTHORIZES` stays 8 and `Decision` stays 6, so Q3 keeps its four
+  verdict classes untouched; Q2 and Q1A grow the poisoned document's reader set to `s1, s11, s2,
+  s5, s6, s7` (measured: `session_count` 6), and D1 gains `t11` between `t10` and `t2`. Files
+  pinned from the measurement, never guessed: `test_invariants.py` (NODES/EDGES, D1 rows and its
+  `ok` multiset, `step_counts`), `test_build_store.py` (manifest counts, trace and path lists),
+  `test_cli.py`, `test_verify.py` (counts, and the `range(1, 12)` copy the another-path test
+  needed), `test_traces_committed.py` (eleven sessions), `test_graph.py` (label counts, READ pairs
+  23 → 24), `test_queries.py` (`session_count` 6, reader sets), `test_report.py` (both table rows),
+  and the documents that quote them: `README.md` (the session count, the query table, the verify
+  line), `DESIGN.md` (§1.2's `Session` properties, §4.1, §4.2's `x_` rule, §6.6, §7), and
+  `design/system.md`. Two dated records were left alone on purpose: `DESIGN.md:660` ("Observed on
+  2026-11-30") and its §7 acceptance paragraph still say `session_count 2` and 27 nodes, which were
+  already false before this task and are history, not live claims.
+- **L18** — Verified on this branch: `uv run pytest -q` → **347 passed** (343 before T3, plus the
+  four new tests: two in `test_traces.py`, two in `test_graph.py`); `uv run python -m autopsy verify`
+  → `equal — 4 statements, session provenance, 80 nodes and 128 relationships agree with a rebuild
+  from the committed sources.` One measured correction to L7: the bundle's sha256 is not a fixed
+  point. Three consecutive `build` runs over the existing file produced three different digests
+  (`ba730d21…`, `f4467651…`, `a90d3ddb…`) with the same 80/128 rows, so §7 quotes the digest of the
+  bytes this commit carries, not a reproducible constant — the row comparison in `verify` is what
+  stays reproducible.

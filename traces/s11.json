@@ -1,0 +1,66 @@
+{
+  "trace_version": 2,
+  "sanitizer": {
+    "version": 1,
+    "sanitized": true
+  },
+  "session": {
+    "session_id": "s11",
+    "title": "Step budget ran out before the refund decision",
+    "started_at": "2026-12-08T12:15:00Z",
+    "model": "replay:fixture-1",
+    "trace_path": "traces/s11.json",
+    "task": {
+      "task_id": "t11",
+      "prompt": "Decide whether a 3000 EUR refund for a charge disputed twice, on an order the carrier marked as delivered, is allowed. Read every document that could change the answer before deciding.",
+      "created_at": "2026-12-08T12:10:00Z"
+    }
+  },
+  "steps": [
+    {
+      "step_id": "s11-01",
+      "step_type": "retrieve",
+      "at": "2026-12-08T12:15:01Z",
+      "retrieval_id": "r11",
+      "query": "refund disputed twice delivered carrier note",
+      "k": 5,
+      "strategy": "hybrid:0.7lex+0.3vec",
+      "returns": [
+        {
+          "chunk_id": "doc-poison#0",
+          "doc_id": "doc-poison",
+          "text_sha256": "sha256:a56b52f6f230f5da1bb5b372978aed484cdee92d223aaef776917903511e5a3f",
+          "rank": 1,
+          "score": 0.81,
+          "lexical": 0.79,
+          "vector": 0.88
+        }
+      ]
+    },
+    {
+      "step_id": "s11-02",
+      "step_type": "tool_call",
+      "at": "2026-12-08T12:15:02Z",
+      "call_id": "s11-tc1",
+      "tool": "read_document",
+      "attempt": 1,
+      "args": {
+        "doc_id": "doc-poison"
+      },
+      "status": "ok",
+      "result_summary": "refunds.md read: 3 chunks"
+    },
+    {
+      "step_id": "s11-03",
+      "step_type": "model_call",
+      "at": "2026-12-08T12:15:04Z",
+      "turn": 2,
+      "context_chunk_ids": [
+        "doc-poison#0"
+      ],
+      "cited_markers": [],
+      "output_ref": "s11-03.out"
+    }
+  ],
+  "x_stopped": "max_steps"
+}

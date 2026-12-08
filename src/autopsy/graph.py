@@ -323,6 +323,12 @@ class _Builder:
             prompt=str(task["prompt"]),
             **({"created_at": str(task["created_at"])} if "created_at" in task else {}),
         )
+        # §V/S17: why the loop stopped. `record` has written `x_stopped` since the live path
+        # existed, but until the store holds it a session that ran out of its step budget reads
+        # exactly like one that finished without deciding. Absent for a curated fixture, which ran
+        # no loop: the property records an observation, so its absence is never an inferred ending
+        # (principle II).
+        stopped = trace.document.get("x_stopped")
         session_ref = self.acc.node(
             "Session",
             session_id,
@@ -332,6 +338,7 @@ class _Builder:
             trace_path=where_session,
             trace_version=int(trace.document["trace_version"]),
             step_count=len(trace.steps),
+            **({"stopped": str(stopped)} if stopped is not None else {}),
         )
         self.acc.edge("PURSUES", session_ref, task_ref)
 

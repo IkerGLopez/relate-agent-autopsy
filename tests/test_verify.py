@@ -84,8 +84,8 @@ def test_verify_reports_equality_on_stdout_and_exits_zero(
     assert captured.out.startswith("store/autopsy.rl: equal — ")
     assert "4 statements" in captured.out
     assert "session provenance" in captured.out
-    assert "76 nodes" in captured.out
-    assert "123 relationships" in captured.out
+    assert "80 nodes" in captured.out
+    assert "128 relationships" in captured.out
 
 
 def test_a_bundle_built_from_other_sources_differs_and_says_so(
@@ -226,7 +226,7 @@ def test_a_session_recorded_under_another_path_is_a_difference(tmp_path: Path) -
     _require_binary()
     elsewhere = tmp_path / "other"
     elsewhere.mkdir()
-    for index in range(1, 11):
+    for index in range(1, 12):
         text = (TRACES_DIR / f"s{index}.json").read_text(encoding="utf-8")
         (elsewhere / f"s{index}.json").write_text(
             text.replace(f'"traces/s{index}.json"', f'"other/s{index}.json"'), encoding="utf-8"
