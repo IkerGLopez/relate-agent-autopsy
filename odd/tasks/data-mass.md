@@ -334,3 +334,17 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   `uv run pytest -q` -> **350 passed**; `verify` -> `equal`; rebuild last -> 80 nodes / 128 edges,
   digest `36a9ca3a…`, the value §7 quotes. Nothing about the graph moved; the manifest moved because a
   source's bytes did, which is the manifest doing its job.
+- **L23** — The three findings of the review on `75678c7` are closed, and one of them was mine being
+  wrong in prose about my own data. `R2-stopped-curated-contradiction`: three places said a curated
+  fixture has no `stopped` because it "ran no loop", while `s11` is curated (`replay:fixture-1`) and
+  is the one that declares `max_steps`. The distinction was never loop-versus-fixture: it is that the
+  seven fixtures which script a *decision* have no ending to declare, while `s11` scripts that ending
+  instead of a decision, and a fixture authors its steps and its ending in the same act without ever
+  claiming a provider run. `src/autopsy/graph.py`, `DESIGN.md` §4.2 and the docstring of the
+  committed-store test now say that. `R2-readme-s11-omitted`: the README's overview enumerated ten
+  sessions and never described the eleventh, so the trace that motivates `Session.stopped` was
+  invisible to a reader; it now has its sentence. `R2-recorded-chunk-count`: the graph comment said
+  the recorded runs retrieved "all five" chunks of the two committed documents, measured: `doc-poison`
+  chunks into 3 and `shipping-faq` into 3, so the runs read five of six and `doc-poison#2` is the
+  chunk nobody read. Measured: `uv run pytest -q` -> **350 passed**; `verify` -> `equal`; rebuild
+  last -> 80 nodes / 128 edges, digest `f40f6eab…`, the value §7 quotes.

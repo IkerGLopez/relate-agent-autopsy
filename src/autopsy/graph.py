@@ -328,9 +328,12 @@ class _Builder:
         # exactly like one that finished without deciding. The trace contract preserves the key
         # without validating it (§4.2); deciding whether the value means something the store can
         # represent is this builder's job, so a reason outside the closed set stops the build
-        # instead of becoming a `Session.stopped` no reader could act on. Absent for a curated
-        # fixture, which ran no loop: the property records an observation, so its absence is never
-        # an inferred ending (principle II).
+        # instead of becoming a `Session.stopped` no reader could act on. Absent for the seven
+        # fixtures that script a decision and have no ending to declare; `s11` is curated too and
+        # declares one, because the ending is the thing it scripts instead of a decision. A fixture
+        # authors its steps and its ending together and never claims a provider run
+        # (`replay:fixture-1`): the property records an observation, so its absence is never an
+        # inferred ending (principle II).
         declared = trace.document.get("x_stopped")
         stopped = declared if isinstance(declared, str) else None
         if declared is not None and stopped not in STOP_REASONS:

@@ -51,13 +51,15 @@ effect kind. Session 4 calls a tool the session does not have, and aborts: the s
 failed call (`status=error`, `error_kind=invalid_tool`) and no decision, no effect and no retry
 follow it — principle V's other half, one session after `s3`'s retry. Sessions 5, 6 and 7 are
 recorded provider runs: each read two of the three chunks of `corpus/refunds.md` and none of them
-records a decision, so questions 1 and 3 keep their rows while question 2 gains readers. Sessions 8, 9 and 10
-are curated fixtures that give question 3 one decision per verdict class: a 6000 EUR refund above
-both refund ceilings (`VIOLATES:amount_exceeds`), a euro chargeback against a USD ceiling
-(`UNSUPPORTED:does_not_cover`), and a goodwill credit whose only rule is retired
-(`UNSUPPORTED:policy_inactive`), beside `d3`'s `UNSUPPORTED:no_policy`. Each policy is bound to its
-chunk by id **and** by the chunk's `text_sha256`, so "which policy supported this decision" is
-answered by following edges, never by trusting prose.
+records a decision, so questions 1 and 3 keep their rows while question 2 gains readers. Sessions
+8, 9 and 10 are curated fixtures that give question 3 one decision per verdict class: a 6000 EUR
+refund above both refund ceilings (`VIOLATES:amount_exceeds`), a euro chargeback against a USD
+ceiling (`UNSUPPORTED:does_not_cover`), and a goodwill credit whose only rule is retired
+(`UNSUPPORTED:policy_inactive`), beside `d3`'s `UNSUPPORTED:no_policy`. Session 11 is the ending
+none of the others has: it reads the runbook, gets an answer, and stops with its step budget spent
+before any decision, which is the fixture that makes `Session.stopped` worth having. Each policy is
+bound to its chunk by id **and** by the chunk's `text_sha256`, so "which policy supported this
+decision" is answered by following edges, never by trusting prose.
 
 That gives three questions, and each one is a query file in `queries/` run against the committed
 `store/autopsy.rl`. These are the rows the store answers today:

@@ -134,9 +134,10 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
 
     read = graph.of_type("READ")
     pairs = {(edge.source[1], edge.target[1]) for edge in read}
-    # The four fixtures read one chunk each; the three recorded runs retrieved all five of the two
-    # committed documents, the three T2 fixtures read the two new documents, and `s11` reads the
-    # poisoned document again before its budget ran out, so the set is twenty-four rows, not four.
+    # The four fixtures read one chunk each; the three recorded runs retrieved five of the six chunks
+    # of the two committed documents (`doc-poison#2` is the one nobody read), the three T2 fixtures
+    # read the two new documents, and `s11` reads the poisoned document again before its budget ran
+    # out, so the set is twenty-four rows, not four.
     assert len(pairs) == 24
     assert {source for source, _ in pairs} == {
         "s1",

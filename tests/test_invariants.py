@@ -305,9 +305,9 @@ def test_i8_every_authorization_records_a_coverage_verdict(store: Path) -> None:
 def test_the_store_says_why_each_run_that_observed_an_ending_stopped(store: Path) -> None:
     """S6/S17: a budget stop is not a decision, an abort or a failure, and the store tells them apart.
 
-    The four sessions a producer recorded declare how they ended: `record` writes `x_stopped` and
-    the builder carries it. The seven curated fixtures declare nothing, and that absence is asserted
-    as a value - they ran no loop, so inventing `finished` for them would author an observation
+    The four sessions that declare how they ended are the three recorded runs and `s11`: the builder
+    carries `x_stopped` onto the node. The seven fixtures that script a decision declare nothing, and
+    that absence is asserted as a value - inventing `finished` for them would author an observation
     (principle II). Removing the declaration from a trace fails here, which is the point: the
     documents claim the store carries the stop reason.
     """
