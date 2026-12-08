@@ -304,3 +304,22 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   count`: D2's docstring says eleven sessions, matching the set the store turns out to have.
   Measured: `uv run pytest -q` -> **349 passed** (348 plus the token-budget test); `verify` ->
   `equal`; rebuild last -> 80 nodes / 128 edges, digest `83821a4a…`, the value §7 now quotes.
+- **L21** — The four findings of the review on `8a995d3` are closed. The one that mattered was a
+  module-boundary mistake of mine, not a missing version bump: `x_stopped` was being validated in the
+  *loader*, whose own docstring says it answers "is this document well formed and self-consistent?,
+  never what does it mean in the store", while DESIGN.md §4.2 promises `x_` keys are preserved
+  verbatim and unvalidated. The check now lives in `graph.py`, which refuses a reason outside the
+  closed set (it cannot become an honest `Session.stopped`) and a `max_steps`/`max_tokens` trace that
+  also records a decision or an effect. §4.2 stays literally true, the store keeps its guarantee, and
+  `trace_version` stays 2 because what changed is what the store accepts, not the shape of a document
+  — route (b) would have cost eleven migrated traces and a rewritten promise for a rule that belongs
+  three modules to the right. Human's decision, their selection verbatim: *"Sí: mover el chequeo al
+  builder"*. The two moved tests live in `test_graph.py` and are parametrized over both budget-shaped
+  reasons; `R3-retired-coverage-boundary` closed with a real query test:
+  `test_q3_reports_a_retired_rule_that_is_not_breached_as_inactive` builds the committed traces under
+  a retired 500 EUR credit rule, so `d10`'s 200 EUR sits inside its ceiling and `status` is the only
+  ground left — a status-blind aggregation would print no row and this test would fail.
+  `R3-dated-block-era-mix` closed by making the §3.1 Q3 bullet speak about 2026-11-30 and naming the
+  later change as a pointer, so the dated block carries one era again. Measured: `uv run pytest -q` ->
+  **350 passed**; `verify` -> `equal`; rebuild last -> 80 nodes / 128 edges, digest `767f9a77…`, the
+  value §7 quotes.

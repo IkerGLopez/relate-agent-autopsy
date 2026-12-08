@@ -190,6 +190,42 @@ def test_the_committed_graph_carries_the_observations_the_demo_needs() -> None:
     ]
 
 
+def test_a_declared_stop_must_be_one_the_loop_can_return(tmp_path: Path) -> None:
+    # `x_stopped` is a producer extension, so the trace contract preserves it without validating it
+    # (§4.2). Meaning is the builder's job: a value outside the closed set cannot become an honest
+    # `Session.stopped`, so the build stops instead of writing an ending no reader could act on.
+    def free_form(document: dict) -> None:
+        document["x_stopped"] = "ran_out_of_patience"
+
+    traces, documents, chunks, embeddings = _fixture(tmp_path, free_form)
+
+    with pytest.raises(GraphError) as raised:
+        build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    assert "x_stopped" in str(raised.value)
+    assert "ran_out_of_patience" in str(raised.value)
+
+
+@pytest.mark.parametrize("reason", ["max_steps", "max_tokens"])
+def test_a_session_out_of_its_budget_cannot_also_have_decided(
+    tmp_path: Path, reason: str
+) -> None:
+    # §V/S17: both budget-shaped reasons mean the loop ran out of room to reach a decision, so a
+    # trace that declares one and then records a decision says two things about one session. The
+    # test is parametrized because the rule reads the set, not one member of it.
+    def budget_stop(document: dict) -> None:
+        document["x_stopped"] = reason
+
+    traces, documents, chunks, embeddings = _fixture(tmp_path, budget_stop)
+
+    with pytest.raises(GraphError) as raised:
+        build_graph(traces, documents, (_policy(chunks),), embeddings)
+
+    problems = raised.value.problems
+    assert any("'decision'" in problem and reason in problem for problem in problems), problems
+    assert any("'effect'" in problem and reason in problem for problem in problems), problems
+
+
 def test_a_session_that_declares_its_stop_reason_has_one_in_the_store(tmp_path: Path) -> None:
     # §V/S17: `record` writes `x_stopped`; the store is where a reader can see it without opening
     # the trace. A session that ran out of its step budget carries no decision, because deciding is

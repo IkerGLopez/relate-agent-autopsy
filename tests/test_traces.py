@@ -393,58 +393,6 @@ def test_a_trace_that_is_not_verified_sanitized_does_not_load(
     assert problems == ("sanitizer.sanitized: the trace was not sanitized",)
 
 
-def test_a_declared_stop_must_be_one_the_loop_can_return(
-    sample_trace: dict[str, Any], tmp_path: Path
-) -> None:
-    # `x_stopped` is a producer extension, so the schema preserves it without validating it (§4.2).
-    # Preserved is not accepted: the reason is a member of the closed set the loop returns, and a
-    # value outside it is a diagnostic no reader could act on.
-    sample_trace["x_stopped"] = "ran_out_of_patience"
-
-    problems = _problems(sample_trace, tmp_path)
-
-    assert problems == (
-        "x_stopped: not one of 'finished', 'logic_failure', 'max_steps', 'max_tokens',"
-        " 'tool_failure', 'transient_failure_exhausted'",
-    )
-
-
-def test_a_session_out_of_its_step_budget_cannot_also_have_decided(
-    sample_trace: dict[str, Any], tmp_path: Path
-) -> None:
-    # §V: a budget stop is the ending the loop reports when it ran out of room to reach a decision,
-    # so a trace that declares one and then records a decision says two things about one session.
-    # The offending steps are named, because they are the thing that is wrong.
-    sample_trace["x_stopped"] = "max_steps"
-
-    problems = _problems(sample_trace, tmp_path)
-
-    assert problems == (
-        "steps[6]: records the step type 'decision', but x_stopped says the session ran out of its"
-        " budget ('max_steps')",
-        "steps[7]: records the step type 'effect', but x_stopped says the session ran out of its"
-        " budget ('max_steps')",
-    )
-
-
-def test_a_session_out_of_its_token_budget_cannot_also_have_decided(
-    sample_trace: dict[str, Any], tmp_path: Path
-) -> None:
-    # `max_tokens` is the other budget-shaped reason in the same closed vocabulary, so the rule that
-    # refuses a budget stop which also reports a decision has to cover it: otherwise one member of
-    # the set can still produce the contradiction the rule exists to refuse.
-    sample_trace["x_stopped"] = "max_tokens"
-
-    problems = _problems(sample_trace, tmp_path)
-
-    assert problems == (
-        "steps[6]: records the step type 'decision', but x_stopped says the session ran out of its"
-        " budget ('max_tokens')",
-        "steps[7]: records the step type 'effect', but x_stopped says the session ran out of its"
-        " budget ('max_tokens')",
-    )
-
-
 def test_broken_json_is_a_trace_error_naming_the_file(tmp_path: Path) -> None:
     path = tmp_path / "s1.json"
     path.write_text('{"trace_version": 1,', encoding="utf-8")

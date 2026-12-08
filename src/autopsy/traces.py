@@ -46,8 +46,8 @@ LOGIC_ERROR_KINDS = frozenset({"invalid_tool", "malformed_step", "impossible_sta
 ERROR_KINDS = TRANSIENT_ERROR_KINDS | LOGIC_ERROR_KINDS
 
 #: Why a run stopped, one name each. The vocabulary lives here because `x_stopped` — the
-#: producer's own record of the ending (`record.py`) — is validated against it below, and a closed
-#: set a trace is checked with is part of the contract, not of the loop that happens to fill it
+#: producer's own record of the ending (`record.py`) — is checked against it when the store is
+#: built (`graph.py`), and a closed set the record is read with is contract, not loop detail
 #: (agent.py imports these names). Closed on purpose: a new reason is a decision about what the
 #: record says, so it is named here and never spelled inline at a call site.
 STOP_FINISHED = "finished"
@@ -320,8 +320,6 @@ def _validate_document(document: Any, report: _Report) -> None:
     if isinstance(steps, list):
         _validate_steps(steps, report)
 
-    _check_declared_stop(document, report)
-
 
 def _validate_steps(steps: list[Any], report: _Report) -> None:
     seen: set[str] = set()
@@ -357,42 +355,6 @@ def _validate_steps(steps: list[Any], report: _Report) -> None:
         _check_returns(step, path, report)
 
     _check_references(steps, report)
-
-
-def _check_declared_stop(document: Mapping[str, Any], report: _Report) -> None:
-    """Check `x_stopped`, the producer's own record of why the loop ended.
-
-    The key is a producer extension (§4.2), so the schema preserves it without validating it — and
-    a diagnostic nobody checks is a comment, not evidence. Two rules make it one: its value is a
-    member of the closed set the loop returns, and a session that ran out of its budget cannot also
-    have decided or acted, because a decision is what that loop was still trying to reach. Both
-    budget-shaped reasons carry that consequence, which is why the rule reads
-    :data:`BUDGET_STOP_REASONS` and not one member of it.
-
-    Silence stays legal. A curated fixture ran no loop, so it has no ending to observe, and
-    declaring one for it would author an observation rather than record it (principle II).
-    """
-    if "x_stopped" not in document:
-        return
-    stopped = document["x_stopped"]
-    if not isinstance(stopped, str) or stopped not in STOP_REASONS:
-        report.add("x_stopped", "not one of " + _kind_list(STOP_REASONS))
-        return
-    if stopped not in BUDGET_STOP_REASONS:
-        return
-    steps = document.get("steps")
-    if not isinstance(steps, list):
-        return
-    for position, step in enumerate(steps):
-        if not isinstance(step, dict):
-            continue
-        kind = step.get("step_type")
-        if kind in ("decision", "effect"):
-            report.add(
-                _index("steps", position),
-                f"records the step type {kind!r}, but x_stopped says the session ran out of its"
-                f" budget ({stopped!r})",
-            )
 
 
 def _check_step_scalars(step: Mapping[str, Any], path: str, report: _Report) -> None:

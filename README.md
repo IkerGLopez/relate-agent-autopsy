@@ -120,7 +120,7 @@ uv sync                         # 1. environment: .venv/ + the locked versions, 
 ~/.local/bin/relate --version   # 2. the prerequisite answers (Relate v1.3.0)
 uv run python -m autopsy demo   # 3. the three report sections, from the committed store
 uv run python -m autopsy verify # 4. whether the committed store is what the committed sources rebuild
-uv run pytest -q                # 5. the suite (349 passed; see PLAN.md §3 M7 for the run)
+uv run pytest -q                # 5. the suite (350 passed; see PLAN.md §3 M7 for the run)
 ```
 
 What you should see, in the same order: `demo` prints a provenance header, the three sections with

@@ -96,6 +96,16 @@ _OTHER_CURRENCY = {
     "title": "Refund ceiling in another currency",
     "currency": "USD",
 }
+#: A retired credit rule whose own ceiling the committed credit sits comfortably inside, so nothing
+#: about the amount is wrong and `status` is the only ground left for a verdict.
+_RETIRED_CREDIT = {
+    "policy_id": "policy-credit-legacy",
+    "title": "Credit cap, retired",
+    "effect_kind": "credit",
+    "max_amount": 500,
+    "currency": "EUR",
+    "status": "retired",
+}
 
 
 @pytest.fixture(scope="module")
@@ -370,6 +380,24 @@ def test_q3_reports_a_rule_of_the_right_kind_that_does_not_reach(
         ("d3", "UNSUPPORTED:no_policy", []),
         ("d9", "UNSUPPORTED:no_policy", []),
     ]
+
+
+def test_q3_reports_a_retired_rule_that_is_not_breached_as_inactive(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """S6: the boundary `policy_inactive` exists for — the amount is fine, the status is not.
+
+    The committed proof of that verdict is `d10` at 200 EUR against a retired 150 EUR ceiling, so
+    the amount breaches as well and a status-blind aggregation would still answer something. Here
+    the ceiling is 500, the amount is inside it, and the row has to come back as
+    `UNSUPPORTED:policy_inactive` instead of vanishing as covered.
+    """
+    store = _built_store(tmp_path_factory, "autopsy-retired-credit", _RETIRED_CREDIT)
+
+    rows = {row["decision_id"]: row for row in queries.uncovered(store)}
+
+    assert rows["d10"]["verdict"] == "UNSUPPORTED:policy_inactive"
+    assert rows["d10"]["policy_ids"] == ["policy-credit-legacy"]
 
 
 def test_q3_reports_an_excess_over_the_ceiling_as_a_violation(
