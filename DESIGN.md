@@ -927,16 +927,44 @@ no absolute URL other than the loopback endpoint.
 
 - One static directory `viewer/`, no bundler, no framework, and **no Node dependency at all**: no
   `package.json`, no `node_modules`, no lockfile. Node 22 or `python -m http.server` only serves
-  files.
+  files. The tab carries the page's own mark — `viewer/favicon.svg`, the header's diamond at favicon
+  scale on the accent ground — because a tab without one reads as a bundle of files rather than as the
+  deliverable. A favicon is its own document and cannot see the token block, so that one file repeats
+  the accent and the ground, and the suite compares the two so the second copy cannot drift. The tab's
+  title is the project's name; the sentence about what the store is belongs to the page's subtitle.
 - The page reads the committed `store/autopsy.rl` **read-only** through a loopback Query API —
   `relate serve -d store/autopsy.rl --read-only --http PORT --auth none`, one statement per request
   to `POST /db/neo4j/query/v2` — and runs the same three queries, carried verbatim from `queries/`
   so the viewer cannot drift from the catalogue.
-- Three presets, each rendering a table and, for Q1B and Q2, a force-directed subgraph laid out
-  from the query's own result rows. Layout is deterministic: fixed initial positions from the node
-  hash, no physics randomness, no time-based animation.
+- Three presets, each rendering a table and, for Q1B and Q2, a graph laid out from the query's own
+  result rows. Q1B is a horizontal path, one arrow per hop. Q2 is one document at the centre of a ring
+  of its sessions: every seat is an equal slice of the ring, seats are handed out in an order each
+  session's own id hash fixes, the cluster is turned once by the document's own id, and the ring's
+  radius is **searched** until no box and no edge label is within its own gap of another. Layout is
+  deterministic: no clock, no random number, no array order, no physics, no time-based animation.
 - No write path, no authentication, no credential, no internet, nothing that needs a network beyond
   loopback. If it cannot read the committed bundle offline, it is not shipped.
+
+**Amended 2026-12-08, after the fan-out was read on the committed store.** The bullet above used to say
+that the picture's *fixed initial positions* came from the node hash, and that is what shipped first:
+one angle per node, drawn straight from `fnv1a(id)`, with the radius fixed by node kind. The committed
+store's row for `doc-poison` lists six sessions, two of those hashes landed thirteen units apart, and
+the sixth box was painted on top of another one: unreadable, and quietly so, because nothing failed and
+no test looked. Measured on the shipped version, `s11` and `s1` overlap by `dx 29, dy 13` inside boxes
+that are forty units tall.
+
+Three things changed. The document is the centre of its own ring instead of a node placed by the same
+hash that placed the spokes. Each spoke's line now runs border to border, so an edge stops under the box
+it names instead of crossing the identifier inside it. And the radius is solved rather than fixed: for
+each candidate ring the page measures every box and every edge label it would paint and grows the band
+until no two of them are closer than their own gap — the smallest ring that holds wins, so a two-session
+document stays compact and a crowded one grows exactly as far as it has to. The hash still decides, and
+decides only, the seat order and the cluster's single turn of the ring, so the same store still draws
+the same picture on every reload (G4) and a different `collect` order draws the same picture too.
+
+Two tests hold it, run through `node` against the committed file's own arithmetic (they skip where
+`node` is absent, as the CLI-dependent tests skip without `relate`): no box and no label is within its
+gap of another, and the picture is identical twice and under any collected order.
 
 **Amended 2026-12-02, before the viewer was written.** The premise this section carried — the page
 opens the bundle *through the WASM build* — is refuted, and the refutation is recorded here so nobody

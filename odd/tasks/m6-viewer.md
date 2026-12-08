@@ -17,8 +17,10 @@ S3. **G1** — `viewer/package.json` carries that build and nothing else, with `
 S4. **G2** — the four statements in `queries/` are embedded byte for byte, and `tests/test_viewer.py`
     fails when the embedded text and the file diverge. No browser needed to run it.
 S5. **G3** — every preset returns the row counts the suite already pins for the committed bundle.
-S6. **G4** — layout is deterministic: positions from the node's identity hash, no physics randomness,
-    no time-based animation; the same preset twice yields identical coordinates.
+S6. **G4** — layout is deterministic: a node's seat comes from its identity hash, no physics randomness,
+    no time-based animation; the same preset twice yields identical coordinates. The fan-out's ring
+    radius is the smallest one that keeps every box and every edge label clear of the others, so
+    determinism is arithmetic on measured ink rather than a fixed number that happened to fit one row.
 S7. **G5** — no write statement; `sha256 store/autopsy.rl` identical before and after a browsing
     session; with the network disabled the three presets still answer. Digests recorded as evidence.
 S8. **G6** — `store/autopsy.rl` is not rebuilt, `queries/*.cypher` untouched, no Python dependency
@@ -41,6 +43,8 @@ S10. **G8** — the observation, this task list and its log land in the same com
 | T8 | S7 | **open** — the browser observation is the human's (G5) | |
 | T9 | S8, S10 | **done** — 214 passed, `verify` equal, `store/` untouched | this commit |
 | T10 | S9 | not triggered | |
+| T11 | S6 | **done** — the fan-out on a searched ring, L16 | this commit |
+| T12 | S1 | **done** — the tab's name and its own mark, L17 | this commit |
 
 T1 was the gate and it could have ended the item, so it ran alone and first. T8 is the one task no
 agent can close: a browser session with the network disabled, plus `sha256 store/autopsy.rl` before and
@@ -225,3 +229,51 @@ WSL exits 0 with empty stdout and empty redirection, while `gh auth status` — 
 routing through `cmd.exe` failed on quoting. So this line rests on the human author's observation, which
 this project accepts as evidence, and not on a machine-read run id. `AGENTS.md` now carries the quirk so
 the next reader does not mistake silence for an empty repository.
+
+L16. (2026-12-08, user + agent) **The declared cosmetic gap was reported as a defect, and this time it
+was Q2.** Verbatim: *"En q2, el dibujo se ve mal, los cuadros de sesiones se amontonan entre sí y no se
+puede leer lo que pone."* Measured on the shipped version rather than argued from the screenshot: the
+row lists six sessions, `place()` gave every node an angle straight from `fnv1a(id)`, and two of those
+hashes landed with only `dx 29, dy 13` between the centres of boxes `96×40` and `40` tall — so `s11` was
+painted on top of `s1`. The document was placed by its own hash too, at ring 2, which is why it sat off
+centre and touched a spoke's box as well.
+
+Fixed as redesign instead of a nudge, because a nudge cannot survive the next row. The document is now
+the centre of its own ring; each session takes an equal slice, in an order its own hash fixes, so the
+seat never depends on the order `collect` returned them; the cluster is turned once by the document's
+id so two documents are not two copies of one picture; and the radius is **searched** — for each
+candidate ring the page measures every box and every edge label it would paint and grows until no pair
+is within its own gap (`NODE_GAP` 18 between boxes, `LABEL_GAP` 8 around a label), with `RING_MAX` as
+the bound. Edges now run border to border, so a line stops under the box it names, and the band is the
+ink the boxes actually occupy instead of a fixed `0 40 640 264` that shrank or clipped.
+
+Evidence: the committed store answers the six sessions, and a headless browser against `relate serve`
+draws them clear — I measured that on screen, and the invariants are pinned now instead of observed
+once. `tests/test_viewer.py` runs the committed file's own arithmetic under `node` (no DOM, and it
+skips where `node` is absent, as the CLI-dependent tests skip without `relate`): no box and no label
+within its gap, the same picture twice and under a shuffled row, twelve sessions still clear, and
+`ID_ADVANCE`/`KIND_ADVANCE` still the stylesheet's own size and tracking. Red first, not claimed: the
+same harness run against `HEAD`'s `app.js` reports the one overlapping pair, and lowering `RING_MAX` to
+120 in a copy turns `readable` false.
+
+
+L17. (2026-12-08, user + agent) The tab is the project's name and it has a mark. Verbatim: *"en el
+nombre de la página pone Agent Autopsy - the committed store, read-only. Deja solo Agent Autopsy. Y si
+podemos crear un favicon que sea el brand mark, de lujo."* The sentence that said what the store is
+belongs to the page's own subtitle, where a reader who arrives by link can read it in full; a tab has
+room for a name. `viewer/favicon.svg` is the header's own diamond — the outline, the crossing and the
+four nodes — on the accent ground, with strokes heavy enough to survive being shown at sixteen CSS
+pixels. It is the one file in the viewer that repeats two token values, because a favicon is its own
+document and no CSS variable reaches it: `tests/test_viewer.py` compares those two literals with
+`--accent` and `--bg` and requires the mark's own geometry in both files, so the second copy cannot
+drift into a second logo.
+
+Two defects came before the commit, both worth keeping. The first is a test that earned its place
+immediately: the SVG's explanatory comment carried two token names with double hyphens, which is not
+well-formed XML, so the file rendered as a broken image and as nothing else — invisible to a colour
+check and obvious to a parser, which is why the favicon test parses instead of pattern-matching. The
+second is the reader's side of delivery: the first "se sigue viendo igual" was not a stale file. The
+page loads `app.js` once, so re-selecting a preset re-renders with the code already in memory, and
+`python -m http.server` sends no `Cache-Control`, which leaves Chrome free to reuse the script without
+revalidating. `Ctrl+Shift+R` and the fix appeared. A static page cannot invalidate a script it has
+already loaded; when the drawing changes, the reader's reload is part of the delivery.

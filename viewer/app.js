@@ -133,9 +133,10 @@ function renderTable(figure, records, columns) {
 
 // ---------------------------------------------------------------- layout
 //
-// Deterministic by construction: an angle derived from the node's own identity hash, a radius
-// from its kind. No array order, no clock, no random number, so two runs of the same query on the
-// same store produce the same picture (DESIGN.md §5, gate G4).
+// Deterministic by construction: no clock, no random number, no array order. A node's seat comes
+// from its own identity hash, the seats are spread at equal angles, and the ring is widened until
+// no two boxes touch, so two runs of the same query on the same store produce the same picture and
+// a crowded document still reads (DESIGN.md §5, gate G4).
 
 function fnv1a(text) {
   let hash = 0x811c9dc5;
@@ -155,11 +156,6 @@ function svgEl(tag, attrs, text) {
   return node;
 }
 
-function place(id, ring, radius) {
-  const angle = ((fnv1a(id) % 3600) / 3600) * Math.PI * 2;
-  const r = radius + ring * 34;
-  return { x: 320 + Math.cos(angle) * r, y: 170 + Math.sin(angle) * r * 0.72 };
-}
 
 // A node's box is measured, not guessed: the string's length times the advance of the face that
 // draws it. Inside this drawing's coordinate system `styles.css` sets the identifier at 14px and the
@@ -177,6 +173,119 @@ const NODE_HEIGHT = 40;
 
 function nodeWidth(id, kind) {
   return Math.max(72, id.length * ID_ADVANCE, kind.length * KIND_ADVANCE) + 2 * NODE_PAD;
+}
+
+// Every rectangle this drawing paints, measured the way it is painted: a centre plus the size it was
+// given, so the clearance check below and the drawing itself cannot disagree.
+function rect(cx, cy, width, height) {
+  return {
+    left: cx - width / 2, right: cx + width / 2,
+    top: cy - height / 2, bottom: cy + height / 2,
+  };
+}
+
+function nodeBox(cx, cy, width) {
+  return rect(cx, cy, width, NODE_HEIGHT);
+}
+
+// Two boxes are clear when one axis leaves a gap between them: a short identifier beside a long one
+// still reads as two boxes, and neither has to leave its seat to prove it. Two boxes need more room
+// than a box and the word on the line beside it, which is why the gap is a parameter.
+const NODE_GAP = 18;
+const LABEL_GAP = 8;
+// An edge's label is drawn at 14px mono with a 5px halo, above the line: these three numbers are its
+// ink, and the ring below reserves the room they need before it draws anything.
+const LABEL_HEIGHT = 14;
+const LABEL_LIFT = 11;
+
+function clear(a, b, gap) {
+  return a.right + gap <= b.left || b.right + gap <= a.left ||
+         a.bottom + gap <= b.top || b.bottom + gap <= a.top;
+}
+
+// The ring is an ellipse because a circle spends height the caption does not need; the ratio is the
+// one the picture was always drawn with, kept as a number so the clearance check uses it too.
+const SQUASH = 0.72;
+const RING_START = 96;   // never inside the document box, whatever its identifier
+const RING_STEP = 6;
+const RING_MAX = 720;    // a bound, so a pathological row cannot spin; the caption is then the answer
+
+// Where a line leaves a box on its way to another centre: the border, never the middle, so an edge
+// stops under the box it names instead of crossing the identifier inside it.
+function rim(cx, cy, width, towardX, towardY) {
+  const dx = towardX - cx;
+  const dy = towardY - cy;
+  if (!dx && !dy) return { x: cx, y: cy };
+  const scale = Math.min(dx ? width / 2 / Math.abs(dx) : Infinity,
+                         dy ? NODE_HEIGHT / 2 / Math.abs(dy) : Infinity);
+  return { x: cx + dx * scale, y: cy + dy * scale };
+}
+
+// One candidate ring: the document at the centre, one box per session at an equal slice of the ring,
+// and the label each spoke carries in the space between the two boxes. Returned rather than drawn, so
+// the search below can measure the ink before anything reaches the page.
+function ringAt(docWidth, seats, start, radius, label) {
+  const spokes = seats.map((seat, index) => {
+    const angle = start + (index * Math.PI * 2) / seats.length;
+    return {
+      id: seat.id, width: seat.width,
+      x: Math.cos(angle) * radius, y: Math.sin(angle) * radius * SQUASH,
+    };
+  });
+  const nodes = [nodeBox(0, 0, docWidth), ...spokes.map((s) => nodeBox(s.x, s.y, s.width))];
+  const labels = spokes.map((spoke) => {
+    const from = rim(0, 0, docWidth, spoke.x, spoke.y);
+    const to = rim(spoke.x, spoke.y, spoke.width, 0, 0);
+    return {
+      from, to,
+      box: rect((from.x + to.x) / 2, (from.y + to.y) / 2 - LABEL_LIFT,
+                label.length * ID_ADVANCE, LABEL_HEIGHT),
+    };
+  });
+  return { spokes, nodes, labels };
+}
+
+// Every pair this drawing puts on one band, with the clearance that pair needs. A ring that satisfies
+// all of them is one no box and no word can be read against another.
+function readable(ink) {
+  const pairs = [];
+  for (let i = 0; i < ink.nodes.length; i += 1) {
+    for (let j = i + 1; j < ink.nodes.length; j += 1) {
+      pairs.push([ink.nodes[i], ink.nodes[j], NODE_GAP]);
+    }
+  }
+  for (const label of ink.labels) {
+    for (const node of ink.nodes) pairs.push([node, label.box, LABEL_GAP]);
+    for (const other of ink.labels) {
+      if (other !== label) pairs.push([label.box, other.box, LABEL_GAP]);
+    }
+  }
+  return pairs.every(([a, b, gap]) => clear(a, b, gap));
+}
+
+// One document and the sessions the row lists around it. The document sits at the centre, because it
+// is the thing every spoke points at: an earlier version moved it with the same hash that placed the
+// spokes, and a hash that landed beside a spoke box made both unreadable. Seats are equal slices of
+// the ring in an order each session's own hash fixes, so which box a session lands in never depends
+// on the order the statement happened to collect them in.
+//
+// The radius is searched rather than fixed: the smallest ring whose ink is clear of itself wins, so a
+// two-session document stays compact and a six-session one grows exactly as far as it has to.
+function fanoutCluster(docId, sessions, label) {
+  const docWidth = nodeWidth(docId, "Document");
+  const seats = sessions
+    .map((id) => ({ id, width: nodeWidth(id, "Session"), key: fnv1a("session:" + id) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 :
+                    a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // The whole cluster is turned by one angle from the document's own id, so two documents are not
+  // drawn as two copies of the same picture while every session keeps a seat that is stable.
+  const start = ((fnv1a("doc:" + docId) % 3600) / 3600) * Math.PI * 2;
+  let ink = ringAt(docWidth, seats, start, RING_START, label);
+  for (let radius = RING_START; radius <= RING_MAX; radius += RING_STEP) {
+    ink = ringAt(docWidth, seats, start, radius, label);
+    if (readable(ink)) break;
+  }
+  return { doc: { id: docId, width: docWidth, x: 0, y: 0 }, ...ink };
 }
 
 // One box, two slots: the entity type small above, the identifier at full size below. That is the
@@ -202,12 +311,6 @@ function drawBox(group, x, y, width, kind, id) {
   }
   node.dataset.kind = kind;
   group.append(node);
-}
-
-function drawNode(group, key, id, kind, ring, radius) {
-  const { x, y } = place(key, ring, radius);
-  drawBox(group, x, y, nodeWidth(id, kind), kind, id);
-  return { x, y };
 }
 
 function drawEdge(group, from, to, label, withArrow) {
@@ -318,8 +421,6 @@ function arrowDefs(svg) {
   svg.append(defs);
 }
 
-// Q2's row is an aggregate, so the picture shows exactly what the row carries and nothing else:
-// the document, the sessions it lists, the chunk count as a label.
 // Q2's row is an aggregate, so the picture shows exactly what the row carries and nothing else: the
 // document, the sessions it lists, and a caption that spends the counts the row returned.
 function fanoutSentence(row) {
@@ -329,30 +430,60 @@ function fanoutSentence(row) {
          row.influenced_decisions + " " + plural(row.influenced_decisions, "influenced decision");
 }
 
+const FIGURE_PAD = 20;   // clearance between a box and the band's own edge
+const CLUSTER_GUTTER = 48;
+
 function renderFanout(figure, rows) {
   if (!rows.length) {
     figure.append(el("p", { class: "empty" }, "no rows — the committed store answers nothing for this document"));
     return;
   }
   const caption = rows.map(fanoutSentence).join(" · ") +
-    " — every node and edge comes from one result row; the angle of each node comes from its id hash";
-  // `place` centres the document at (320, 170) with a 150+68 radius, so the widest band every spoke
-  // can occupy is 42…298 in y once the box is 40 units tall; 40…304 leaves that band a margin.
-  const svg = newCanvas(figure, "0 40 640 264");
+    " — every node and edge comes from one result row; each session sits at its own angle on a ring " +
+    "widened until no two boxes overlap";
+  // Each row is its own picture and they are laid side by side: the parameter answers one document,
+  // but two rows must never be drawn on top of each other, exactly as two boxes in one cluster never
+  // are.
+  let cursor = 0;
+  const clusters = rows.map((row) => {
+    const cluster = fanoutCluster(row.document_id, [...(row.sessions || [])].sort(), "READ");
+    const boxes = [nodeBox(cluster.doc.x, cluster.doc.y, cluster.doc.width),
+                   ...cluster.spokes.map((s) => nodeBox(s.x, s.y, s.width))];
+    const minX = Math.min(...boxes.map((b) => b.left));
+    const maxX = Math.max(...boxes.map((b) => b.right));
+    const shift = cursor - minX + FIGURE_PAD;
+    cursor += maxX - minX + 2 * FIGURE_PAD + CLUSTER_GUTTER;
+    return { cluster, shift };
+  });
+  // The band is the ink the boxes actually occupy, measured: a fixed viewBox either shrank a small
+  // fan-out into a corner or clipped a wide one once a ring had to grow.
+  const drawn = clusters.flatMap(({ cluster, shift }) =>
+    [nodeBox(cluster.doc.x + shift, cluster.doc.y, cluster.doc.width),
+     ...cluster.spokes.map((s) => nodeBox(s.x + shift, s.y, s.width))]);
+  const left = Math.min(...drawn.map((b) => b.left)) - FIGURE_PAD;
+  const top = Math.min(...drawn.map((b) => b.top)) - FIGURE_PAD;
+  const width = Math.max(...drawn.map((b) => b.right)) + FIGURE_PAD - left;
+  const height = Math.max(...drawn.map((b) => b.bottom)) + FIGURE_PAD - top;
+  const svg = newCanvas(figure,
+    `${left.toFixed(1)} ${top.toFixed(1)} ${width.toFixed(1)} ${height.toFixed(1)}`);
   // Edges are painted before nodes, so a spoke's line ends under the box instead of crossing it.
   const edgeLayer = svgEl("g", {});
   const nodeLayer = svgEl("g", {});
   svg.append(edgeLayer, nodeLayer);
-  rows.forEach((row) => {
-    const docId = row.document_id;
-    const centre = drawNode(nodeLayer, "doc:" + docId, docId, "Document", 2, 0);
-    [...(row.sessions || [])].sort().forEach((session) => {
-      const spoke = drawNode(nodeLayer, "session:" + session, session, "Session", 0, 150);
+  for (const { cluster, shift } of clusters) {
+    const docX = cluster.doc.x + shift;
+    const docY = cluster.doc.y;
+    drawBox(nodeLayer, docX, docY, cluster.doc.width, "Document", cluster.doc.id);
+    for (const spoke of cluster.spokes) {
+      const spokeX = spoke.x + shift;
+      drawBox(nodeLayer, spokeX, spoke.y, spoke.width, "Session", spoke.id);
       // No arrowhead: the row asserts that a session read this document, and drawing a direction here
       // would claim an order the aggregate cannot support.
-      drawEdge(edgeLayer, centre, spoke, "READ");
-    });
-  });
+      drawEdge(edgeLayer,
+        rim(docX, docY, cluster.doc.width, spokeX, spoke.y),
+        rim(spokeX, spoke.y, spoke.width, docX, docY), "READ");
+    }
+  }
   figure.append(el("figcaption", {}, caption));
 }
 

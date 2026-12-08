@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agent Autopsy">
+  <!-- The page's own brand mark — the diamond, the crossing and the four nodes — at favicon scale.
+       A favicon is its own document, so it cannot read the stylesheet's variables and has to repeat
+       the two values it needs: `tests/test_viewer.py` fails when they drift from the accent and the
+       ground the token block declares. The strokes are heavier than the page's 2.8 because a 64-unit
+       box shown at sixteen CSS pixels would draw them at seven tenths of a pixel, and the mark would
+       become a smudge. -->
+  <rect width="64" height="64" rx="13" fill="#28594e"/>
+  <g fill="none" stroke="#f7f9f5" stroke-width="4" stroke-linejoin="round">
+    <path d="M10 31 31 9 54 34 31 55Z"/>
+    <path d="M31 9V55"/>
+    <path d="M10 31 54 34"/>
+  </g>
+  <g fill="#f7f9f5">
+    <circle cx="10" cy="31" r="4.2"/>
+    <circle cx="31" cy="9" r="4.2"/>
+    <circle cx="54" cy="34" r="4.2"/>
+    <circle cx="31" cy="55" r="4.2"/>
+  </g>
+</svg>
