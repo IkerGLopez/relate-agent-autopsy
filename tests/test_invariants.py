@@ -9,15 +9,15 @@ design's, and the tests are the only place it is executed against a built store.
 
 Three choices that are not stylistic:
 
-- **One store, built once, shared by the read-only tests.** A build is 211 CLI
-  invocations (12 DDL, 76 nodes, 123 edges) and takes about half a minute on the
-  reference machine (24 s measured for this set), so a build per assertion would
-  make this module cost minutes. Every test here only reads that store; the two
+- **One store, built once, shared by the read-only tests.** A build is 220 CLI
+  invocations (12 DDL, 80 nodes, 128 edges) and takes about half a minute on the
+  reference machine, so a build per assertion would make this module cost minutes.
+  Every test here only reads that store; the two
   that must damage a store build their own, which is why a failing red can never
   explain a green.
 - **The counts are asserted before any invariant runs.** Ten "no offending row"
   assertions pass vacuously against an empty store, so the fixture refuses a
-  store that does not hold the 76 nodes and 123 relationships the committed
+  store that does not hold the 80 nodes and 128 relationships the committed
   artefacts produce.
 - **The query texts are verbatim.** Each carries its `I#`/`D#` label in the
   design's own comment form, which Relate's parser rejects (observed: exit 6,
@@ -116,6 +116,12 @@ WHERE a.covers IS NULL RETURN count(*) AS missing_covers"""
 #: The number of authorizations the committed artefacts produce, so I8's zero is
 #: a fact about a populated set rather than about an empty one.
 AUTHORIZES_TOTAL = "MATCH (p:Policy)-[a:AUTHORIZES]->(d:Decision) RETURN count(*) AS n"
+
+#: S6/S17: the one thing a session that ran out of its step budget does not share with one that
+#: decided, aborted or failed. It reaches the store only because `graph.py` carries the trace's
+#: `x_stopped` onto `Session.stopped`, so this statement is where the committed half of that claim
+#: is checked; `null` is a value here, because a curated fixture ran no loop.
+STOPPED_BY_SESSION = "MATCH (s:Session) RETURN s.session_id AS session, s.stopped AS stopped"
 
 D1_RETRY = """MATCH (t:Task)-[:CALLED]->(c:ToolCall)
 OPTIONAL MATCH (c)-[:RETRIED_AS]->(next:ToolCall)
@@ -291,6 +297,34 @@ def test_i7_a_covering_policy_reaches_a_compatible_effect_kind(store: Path) -> N
 def test_i8_every_authorization_records_a_coverage_verdict(store: Path) -> None:
     """I8: the eight authorizations of the committed store all carry a boolean."""
     assert query(store, AUTHORIZES_TOTAL) == [{"n": 8}]
+
+
+def test_the_store_says_why_each_run_that_observed_an_ending_stopped(store: Path) -> None:
+    """S6/S17: a budget stop is not a decision, an abort or a failure, and the store tells them apart.
+
+    The four sessions a producer recorded declare how they ended: `record` writes `x_stopped` and
+    the builder carries it. The seven curated fixtures declare nothing, and that absence is asserted
+    as a value - they ran no loop, so inventing `finished` for them would author an observation
+    (principle II). Removing the declaration from a trace fails here, which is the point: the
+    documents claim the store carries the stop reason.
+    """
+    rows = {row["session"]: row["stopped"] for row in query(store, STOPPED_BY_SESSION)}
+
+    assert {session: stopped for session, stopped in rows.items() if stopped is not None} == {
+        "s11": "max_steps",
+        "s5": "finished",
+        "s6": "finished",
+        "s7": "logic_failure",
+    }
+    assert sorted(session for session, stopped in rows.items() if stopped is None) == [
+        "s1",
+        "s10",
+        "s2",
+        "s3",
+        "s4",
+        "s8",
+        "s9",
+    ]
     assert query(store, I8_COVERS_PRESENT) == [{"missing_covers": 0}]
 
 

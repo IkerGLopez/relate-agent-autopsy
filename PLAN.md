@@ -20,7 +20,7 @@ constitution wins and this plan gets amended.
 
 1. **Instrumented agent loop, replay implementation.** An owned loop with the single seam
    `next_step(messages, tools)` and one implemented backend: `replay`, which reads a committed trace.
-2. **Ten committed traces** — seven curated fixtures and three recorded provider runs — each
+2. **Eleven committed traces** — eight curated fixtures and three recorded provider runs — each
    sanitized and versioned by an explicit `trace_version` field.
 3. **Graph builder** that materializes the committed traces into one Relate store, with mechanical
    provenance edges only.
@@ -52,7 +52,7 @@ constitution wins and this plan gets amended.
 
 ### 1.3 Declared simplifications (§1 requires these to be declared)
 
-- The corpus is tiny (ten short sessions, four documents). Vector search is therefore
+- The corpus is tiny (eleven short sessions, four documents). Vector search is therefore
   demonstrative, not evaluative: recall quality on a 20-chunk corpus proves nothing about real corpora.
 - The agent is deliberately shallow; no claim is made about decision quality, safety or
   representativeness.

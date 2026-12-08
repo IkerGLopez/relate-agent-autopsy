@@ -270,3 +270,22 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   (`ba730d21…`, `f4467651…`, `a90d3ddb…`) with the same 80/128 rows, so §7 quotes the digest of the
   bytes this commit carries, not a reproducible constant — the row comparison in `verify` is what
   stays reproducible.
+- **L19** — T4 closed the counting half and the review debt. Measured on this branch: `uv run
+  pytest -q` -> **348 passed** (347 plus the committed-level stop test); `uv run python -m autopsy
+  verify` -> `equal`; `build` -> 80 nodes / 128 edges in **22.96 s**; digest `173c1d7e…`, the value
+  §7 now quotes. The five informational findings of the review on `90141f5` and what happened to
+  each: `R3-stopped-unpinned-at-committed-level` — closed for real,
+  `test_the_store_says_why_each_run_that_observed_an_ending_stopped` reads `Session.stopped` from the
+  built store and asserts the four declared endings plus the seven absences, so deleting `x_stopped`
+  from any trace now fails; `R3-invariants-stale-counts` — the module header says 220 invocations
+  (12 DDL, 80 nodes, 128 edges) and drops the stale "24 s measured" for the half a minute the same
+  file already claimed; `R3-plan-trace-count` — `PLAN.md` says eleven committed traces, eight curated;
+  `R3-readme-suite-count` — `README.md` says 348, the number measured after T4's own test rather than
+  the 347 T3 would have written; `R3-design-dated-block-mixed-eras` — human's decision, their
+  selection verbatim: *"Actualizarlos al store actual"*. Applied where the document speaks in the
+  present, which is §7's acceptance paragraph: it now carries today's digest, counts, session list and
+  query answers, and it stopped claiming "the bundle's sha256 is identical before and after the run",
+  which L7 had already measured false. The block inside §3.1 was left as the M3 observation it is,
+  because its own heading dates it ("Accepted at M3 (2026-11-30)") and putting today's six readers
+  inside a milestone record would falsify that record; one live number set, one dated set, and no
+  block mixing two eras.
