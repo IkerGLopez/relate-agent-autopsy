@@ -50,8 +50,8 @@ refund. Session 3 waives a late fee instead, and no rule in `policies/policies.j
 effect kind. Session 4 calls a tool the session does not have, and aborts: the store records that
 failed call (`status=error`, `error_kind=invalid_tool`) and no decision, no effect and no retry
 follow it — principle V's other half, one session after `s3`'s retry. Sessions 5, 6 and 7 are
-recorded provider runs: each read both chunks of `corpus/refunds.md` and none of them records a
-decision, so questions 1 and 3 keep their rows while question 2 gains readers. Sessions 8, 9 and 10
+recorded provider runs: each read two of the three chunks of `corpus/refunds.md` and none of them
+records a decision, so questions 1 and 3 keep their rows while question 2 gains readers. Sessions 8, 9 and 10
 are curated fixtures that give question 3 one decision per verdict class: a 6000 EUR refund above
 both refund ceilings (`VIOLATES:amount_exceeds`), a euro chargeback against a USD ceiling
 (`UNSUPPORTED:does_not_cover`), and a goodwill credit whose only rule is retired

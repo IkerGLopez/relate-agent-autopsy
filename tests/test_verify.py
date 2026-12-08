@@ -92,7 +92,7 @@ def test_a_bundle_built_from_other_sources_differs_and_says_so(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # One session instead of ten: the bundle on disk is real and readable, and it is not what
+    # One session instead of eleven: the bundle on disk is real and readable, and it is not what
     # these sources regenerate. A check that only opened the store would call this a pass.
     _require_binary()
     monkeypatch.chdir(ROOT)

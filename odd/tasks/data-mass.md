@@ -323,3 +323,14 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   later change as a pointer, so the dated block carries one era again. Measured: `uv run pytest -q` ->
   **350 passed**; `verify` -> `equal`; rebuild last -> 80 nodes / 128 edges, digest `767f9a77…`, the
   value §7 quotes.
+- **L22** — The four cosmetic findings of the review on `3a9271e` are closed, and the feature stops here.
+  `R3-s11-missing-final-newline`: `traces/s11.json` is the only trace that did not end with a newline;
+  it now ends like the other ten. The manifest did not move for it — its trace entries carry path,
+  session, steps and version, not a byte digest — so the rebuild in this unit is only the usual one
+  opening the store forces (L18). `R3-readme-both-chunks-preexisting`: the overview no longer says
+  the recorded runs read "both chunks" of a document that chunks into three — they read two of three,
+  which is what the store holds. `R3-stale-ten-sessions-docstring` and
+  `R3-stale-ten-sessions-verify-comment`: both comments say eleven sessions. Measured:
+  `uv run pytest -q` -> **350 passed**; `verify` -> `equal`; rebuild last -> 80 nodes / 128 edges,
+  digest `36a9ca3a…`, the value §7 quotes. Nothing about the graph moved; the manifest moved because a
+  source's bytes did, which is the manifest doing its job.

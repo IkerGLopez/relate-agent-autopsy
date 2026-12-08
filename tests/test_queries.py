@@ -16,7 +16,7 @@ Three choices that are not stylistic:
   order the engine produced (observed: `["s2","s1"]`), so the contract is the set
   of sessions, never its order; rendering order belongs to the report (§3 Q2).
 - **The three coverage verdicts get their own stores where the committed one cannot isolate them.**
-  The committed ten sessions now produce all four verdict classes (T2 of
+  The committed eleven sessions now produce all four verdict classes (T2 of
   `odd/tasks/data-mass.md`), but they cannot show one rule reaching a decision and another missing
   it, so three temporary stores are built from the committed traces: one rule per fixture, plus a
   three-rule store that must answer nothing for a decision one covering rule already authorizes
