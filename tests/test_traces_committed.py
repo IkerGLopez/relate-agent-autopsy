@@ -1,4 +1,4 @@
-"""The three committed traces of M1, checked against the corpus and the plan.
+"""The committed traces, checked against the corpus and the plan.
 
 What this file proves that the schema test cannot: the traces are not merely
 well formed, they carry the demo's evidence. Each assertion below is one of the
@@ -51,10 +51,23 @@ def _single(trace: Trace, step_type: str) -> dict[str, Any]:
     return found[0]
 
 
-def test_there_are_exactly_seven_sessions(traces: dict[str, Trace]) -> None:
+def test_there_are_exactly_ten_sessions(traces: dict[str, Trace]) -> None:
     # Four curated fixtures carry the decisions, the effects and the retry; three recorded runs
-    # carry what real providers did with the same corpus (T1 of `odd/tasks/data-mass.md`).
-    assert list(traces) == ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+    # carry what real providers did with the same corpus (T1 of `odd/tasks/data-mass.md`), and three
+    # more are curated fixtures for the four verdicts Q3 answers (T2). `load_traces` returns them in
+    # path order, so `s10` sorts between `s1` and `s2`.
+    assert list(traces) == [
+        "s1",
+        "s10",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7",
+        "s8",
+        "s9",
+    ]
     assert {trace.document["sanitizer"]["sanitized"] for trace in traces.values()} == {True}
 
 
@@ -211,14 +224,20 @@ def test_every_sidecar_exists_and_is_sanitized(traces: dict[str, Trace]) -> None
     # of a silent turn by itself. A second empty sidecar fails here until someone
     # records why in this set.
     empty_allowed = {("s7", "s7-03.out")}
+    texts: list[str] = []
     for trace in traces.values():
         for step in _steps(trace, "model_call"):
             sidecar = TRACES_DIR / trace.session_id / step["output_ref"]
             assert sidecar.is_file(), sidecar
             text = sidecar.read_text(encoding="utf-8")
+            texts.append(text)
             assert scan(text) == ()
             if not text.strip():
                 assert (trace.session_id, step["output_ref"]) in empty_allowed, sidecar
+
+    # The sanitizer assertion above is only worth something on text: a set of empty sidecars would
+    # make it vacuous, so at least one of them has to carry some.
+    assert any(text.strip() for text in texts)
 
 
 def test_no_committed_trace_carries_a_secret_or_a_datum(traces: dict[str, Trace]) -> None:

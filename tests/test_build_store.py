@@ -382,38 +382,51 @@ def test_the_manifest_records_the_counts_and_the_sources() -> None:
     recorded = manifest(graph, traces, documents, policies, Path("store/autopsy.rl"))
 
     assert recorded["store"] == "autopsy.rl"
-    assert recorded["counts"] == {"nodes": 47, "relationships": 82}
-    assert recorded["nodes_by_label"]["Chunk"] == 5
-    assert recorded["edges_by_type"]["AUTHORIZES"] == 2
+    assert recorded["counts"] == {"nodes": 76, "relationships": 123}
+    assert recorded["nodes_by_label"]["Chunk"] == 8
+    assert recorded["edges_by_type"]["AUTHORIZES"] == 8
     assert [trace["session_id"] for trace in recorded["sources"]["traces"]] == [
         "s1",
+        "s10",
         "s2",
         "s3",
         "s4",
         "s5",
         "s6",
         "s7",
+        "s8",
+        "s9",
     ]
     assert [trace["path"] for trace in recorded["sources"]["traces"]] == [
         "traces/s1.json",
+        "traces/s10.json",
         "traces/s2.json",
         "traces/s3.json",
         "traces/s4.json",
         "traces/s5.json",
         "traces/s6.json",
         "traces/s7.json",
+        "traces/s8.json",
+        "traces/s9.json",
     ], "OW20: the manifest names the declared path, not the root the build was given"
     assert [doc["doc_id"] for doc in recorded["sources"]["corpus"]] == [
+        "chargeback-runbook",
         "doc-poison",
+        "refund-exceptions",
         "shipping-faq",
     ]
     assert [doc["path"] for doc in recorded["sources"]["corpus"]] == [
+        "corpus/chargeback-runbook.md",
         "corpus/refunds.md",
+        "corpus/refund-exceptions.md",
         "corpus/shipping-faq.md",
     ]
     assert all(doc["content_hash"].startswith("sha256:") for doc in recorded["sources"]["corpus"])
     assert [policy["policy_id"] for policy in recorded["sources"]["policies"]] == [
-        "policy-refund-ceiling"
+        "policy-chargeback-usd",
+        "policy-credit-legacy",
+        "policy-refund-ceiling",
+        "policy-refund-exceptions",
     ]
     json.dumps(recorded, sort_keys=True)  # nothing in it is unserialisable
 

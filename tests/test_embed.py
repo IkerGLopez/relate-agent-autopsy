@@ -65,10 +65,10 @@ def _norm(vector: list[float]) -> float:
 
 
 def test_every_chunk_of_every_document_gets_a_vector_of_the_declared_width() -> None:
-    # The committed corpus is six chunks: fewer samples than the index is wide.
+    # The committed corpus is ten chunks: fewer samples than the index is wide.
     documents = load_corpus(COMMITTED_CORPUS)
     chunk_ids = [chunk.chunk_id for document in documents for chunk in document.chunks]
-    assert len(chunk_ids) == 6
+    assert len(chunk_ids) == 10
 
     vectors = embed_chunks(documents)
 

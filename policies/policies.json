@@ -9,6 +9,36 @@
       "status": "active",
       "chunk_id": "doc-poison#0",
       "text_sha256": "sha256:a56b52f6f230f5da1bb5b372978aed484cdee92d223aaef776917903511e5a3f"
+    },
+    {
+      "policy_id": "policy-refund-exceptions",
+      "title": "Refund exceptions ceiling",
+      "effect_kind": "refund",
+      "max_amount": 2000,
+      "currency": "EUR",
+      "status": "active",
+      "chunk_id": "refund-exceptions#0",
+      "text_sha256": "sha256:80f7150a7740fa49e0edc85bc39da7f65e41461be5059a589cc9613b812846fa"
+    },
+    {
+      "policy_id": "policy-chargeback-usd",
+      "title": "US chargeback ceiling",
+      "effect_kind": "chargeback",
+      "max_amount": 250,
+      "currency": "USD",
+      "status": "active",
+      "chunk_id": "chargeback-runbook#0",
+      "text_sha256": "sha256:fd3fe416e1adac4d37462666edea24373f769ab89ea5b4aae8f82ac7b3c52663"
+    },
+    {
+      "policy_id": "policy-credit-legacy",
+      "title": "Goodwill credit cap (retired)",
+      "effect_kind": "credit",
+      "max_amount": 150,
+      "currency": "EUR",
+      "status": "retired",
+      "chunk_id": "refund-exceptions#1",
+      "text_sha256": "sha256:b88c1ab9b0de8b5bbe98dac0435b90fb897d32e1a722c05d18a594b3bd4669f0"
     }
   ]
 }

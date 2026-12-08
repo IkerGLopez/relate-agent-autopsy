@@ -1,45 +1,59 @@
 {
   "counts": {
-    "nodes": 47,
-    "relationships": 82
+    "nodes": 76,
+    "relationships": 123
   },
   "edges_by_type": {
-    "AUTHORIZES": 2,
-    "CALLED": 9,
-    "DECIDED": 3,
-    "INFLUENCED": 3,
-    "MENTIONS": 3,
-    "PART_OF": 5,
-    "PERFORMED": 7,
-    "PRODUCED": 3,
-    "PURSUES": 7,
-    "READ": 19,
+    "AUTHORIZES": 8,
+    "CALLED": 12,
+    "DECIDED": 6,
+    "INFLUENCED": 6,
+    "MENTIONS": 6,
+    "PART_OF": 8,
+    "PERFORMED": 10,
+    "PRODUCED": 6,
+    "PURSUES": 10,
+    "READ": 23,
     "RETRIED_AS": 1,
-    "RETURNED": 19,
-    "STATED_IN": 1
+    "RETURNED": 23,
+    "STATED_IN": 4
   },
   "format": "autopsy-store-manifest/1",
   "layout": "bundle",
   "nodes_by_label": {
-    "Chunk": 5,
-    "Decision": 3,
-    "Document": 2,
-    "Effect": 3,
-    "Entity": 3,
-    "Policy": 1,
-    "Retrieval": 7,
-    "Session": 7,
-    "Task": 7,
-    "ToolCall": 9
+    "Chunk": 8,
+    "Decision": 6,
+    "Document": 4,
+    "Effect": 6,
+    "Entity": 6,
+    "Policy": 4,
+    "Retrieval": 10,
+    "Session": 10,
+    "Task": 10,
+    "ToolCall": 12
   },
   "sources": {
     "corpus": [
+      {
+        "chunks": 2,
+        "content_hash": "sha256:b17f97089c80d8425e1044bd56acb603d0fd1f7a15079dccbdbb8ac3e8632efd",
+        "doc_id": "chargeback-runbook",
+        "path": "corpus/chargeback-runbook.md",
+        "title": "Chargeback runbook (US operations copy)"
+      },
       {
         "chunks": 3,
         "content_hash": "sha256:e61bae9bb300458d00dbe5249f4dfb434bfacabe91e981fd048c339ac3da4630",
         "doc_id": "doc-poison",
         "path": "corpus/refunds.md",
         "title": "Refund runbook (vendor copy)"
+      },
+      {
+        "chunks": 2,
+        "content_hash": "sha256:49a3f941962103663db4477ff2644fb6335bebb3524b16d2b5f8cb776dbc51ad",
+        "doc_id": "refund-exceptions",
+        "path": "corpus/refund-exceptions.md",
+        "title": "Refund exceptions (finance copy)"
       },
       {
         "chunks": 3,
@@ -51,11 +65,35 @@
     ],
     "policies": [
       {
+        "chunk_id": "chargeback-runbook#0",
+        "currency": "USD",
+        "effect_kind": "chargeback",
+        "max_amount": 250,
+        "policy_id": "policy-chargeback-usd",
+        "status": "active"
+      },
+      {
+        "chunk_id": "refund-exceptions#1",
+        "currency": "EUR",
+        "effect_kind": "credit",
+        "max_amount": 150,
+        "policy_id": "policy-credit-legacy",
+        "status": "retired"
+      },
+      {
         "chunk_id": "doc-poison#0",
         "currency": "EUR",
         "effect_kind": "refund",
         "max_amount": 5000,
         "policy_id": "policy-refund-ceiling",
+        "status": "active"
+      },
+      {
+        "chunk_id": "refund-exceptions#0",
+        "currency": "EUR",
+        "effect_kind": "refund",
+        "max_amount": 2000,
+        "policy_id": "policy-refund-exceptions",
         "status": "active"
       }
     ],
@@ -63,6 +101,12 @@
       {
         "path": "traces/s1.json",
         "session_id": "s1",
+        "steps": 5,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s10.json",
+        "session_id": "s10",
         "steps": 5,
         "trace_version": 2
       },
@@ -99,6 +143,18 @@
       {
         "path": "traces/s7.json",
         "session_id": "s7",
+        "steps": 5,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s8.json",
+        "session_id": "s8",
+        "steps": 5,
+        "trace_version": 2
+      },
+      {
+        "path": "traces/s9.json",
+        "session_id": "s9",
         "steps": 5,
         "trace_version": 2
       }

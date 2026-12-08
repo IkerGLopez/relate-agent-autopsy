@@ -63,8 +63,13 @@ def test_the_committed_policy_transcribes_the_runbook_ceiling() -> None:
     # sit under a 5000 EUR ceiling stated by the chunk both sessions read.
     policies = load_policies(POLICIES_PATH)
 
-    assert [policy.policy_id for policy in policies] == ["policy-refund-ceiling"]
-    policy = policies[0]
+    assert [policy.policy_id for policy in policies] == [
+        "policy-refund-ceiling",
+        "policy-refund-exceptions",
+        "policy-chargeback-usd",
+        "policy-credit-legacy",
+    ]
+    policy = next(item for item in policies if item.policy_id == "policy-refund-ceiling")
     assert policy.effect_kind == "refund"
     assert policy.title == "Refund ceiling"
     assert policy.status == "active"

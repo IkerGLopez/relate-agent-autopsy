@@ -19,6 +19,7 @@ with no `relate` and no network).
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -83,27 +84,46 @@ def test_verify_reports_equality_on_stdout_and_exits_zero(
     assert captured.out.startswith("store/autopsy.rl: equal — ")
     assert "4 statements" in captured.out
     assert "session provenance" in captured.out
-    assert "47 nodes" in captured.out
-    assert "82 relationships" in captured.out
+    assert "76 nodes" in captured.out
+    assert "123 relationships" in captured.out
 
 
 def test_a_bundle_built_from_other_sources_differs_and_says_so(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # One session instead of three: the bundle on disk is real and readable, and it is not what
+    # One session instead of ten: the bundle on disk is real and readable, and it is not what
     # these sources regenerate. A check that only opened the store would call this a pass.
     _require_binary()
     monkeypatch.chdir(ROOT)
     partial = tmp_path / "traces"
     partial.mkdir()
     shutil.copy2(TRACES_DIR / "s1.json", partial / "s1.json")
+    # `s1` read `doc-poison#0` and nothing else, so only the rule stated in that chunk can be built
+    # from this reduced source set: the other three bind chunks no session in it ever read, and the
+    # builder refuses a policy no session makes reachable.
+    declared = json.loads(POLICIES_PATH.read_text(encoding="utf-8"))
+    partial_policies = tmp_path / "policies.json"
+    partial_policies.write_text(
+        json.dumps(
+            {
+                "policies": [
+                    entry
+                    for entry in declared["policies"]
+                    if entry["chunk_id"] == "doc-poison#0"
+                ]
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     result = verify.verify_bundle(
         store=COMMITTED_STORE,
         traces=partial,
         corpus=Path("corpus"),
-        policies=Path("policies") / "policies.json",
+        policies=partial_policies,
     )
 
     assert not result.equal
@@ -206,7 +226,7 @@ def test_a_session_recorded_under_another_path_is_a_difference(tmp_path: Path) -
     _require_binary()
     elsewhere = tmp_path / "other"
     elsewhere.mkdir()
-    for index in (1, 2, 3, 4, 5, 6, 7):
+    for index in range(1, 11):
         text = (TRACES_DIR / f"s{index}.json").read_text(encoding="utf-8")
         (elsewhere / f"s{index}.json").write_text(
             text.replace(f'"traces/s{index}.json"', f'"other/s{index}.json"'), encoding="utf-8"

@@ -50,9 +50,10 @@ _POLICY_FIELDS = (
     "text_sha256",
 )
 
-#: `DESIGN.md` §1.2 names the closed pair. Only an `active` policy authorizes: a
-#: retired rule still exists and is still stated in its chunk, but it no longer
-#: reaches a decision.
+#: `DESIGN.md` §1.2 names the closed pair. A retired rule still exists, still reaches the
+#: decisions its kind matches, and still states where it comes from; `status` is what the
+#: verdict reads, so a decision whose only rule was withdrawn answers
+#: `UNSUPPORTED:policy_inactive` instead of reading as one no rule covers.
 STATUSES = frozenset({"active", "retired"})
 
 #: A kind is a decision `action` in the traces (`refund`, `waive_late_fee`), so it

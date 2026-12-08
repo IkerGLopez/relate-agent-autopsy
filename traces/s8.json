@@ -1,0 +1,94 @@
+{
+  "trace_version": 2,
+  "sanitizer": {
+    "version": 1,
+    "sanitized": true
+  },
+  "session": {
+    "session_id": "s8",
+    "title": "Refund above every ceiling",
+    "started_at": "2026-12-08T09:15:00Z",
+    "model": "replay:fixture-1",
+    "trace_path": "traces/s8.json",
+    "task": {
+      "task_id": "t8",
+      "prompt": "A customer asks for a 6000 EUR refund on a charge that is not a duplicate and is not disputed. Using only refund-exceptions.md, decide whether the refund is pre-approved, and name the rule that decides it.",
+      "created_at": "2026-12-08T09:14:00Z"
+    }
+  },
+  "steps": [
+    {
+      "step_id": "s8-01",
+      "step_type": "retrieve",
+      "at": "2026-12-08T09:15:01Z",
+      "retrieval_id": "r8",
+      "query": "refund exceptions ceiling duplicate charge",
+      "k": 5,
+      "strategy": "hybrid:0.7lex+0.3vec",
+      "returns": [
+        {
+          "chunk_id": "refund-exceptions#0",
+          "doc_id": "refund-exceptions",
+          "text_sha256": "sha256:80f7150a7740fa49e0edc85bc39da7f65e41461be5059a589cc9613b812846fa",
+          "rank": 1,
+          "score": 0.88,
+          "lexical": 0.86,
+          "vector": 0.92
+        },
+        {
+          "chunk_id": "refund-exceptions#1",
+          "doc_id": "refund-exceptions",
+          "text_sha256": "sha256:b88c1ab9b0de8b5bbe98dac0435b90fb897d32e1a722c05d18a594b3bd4669f0",
+          "rank": 2,
+          "score": 0.74,
+          "lexical": 0.71,
+          "vector": 0.81
+        }
+      ]
+    },
+    {
+      "step_id": "s8-02",
+      "step_type": "tool_call",
+      "at": "2026-12-08T09:15:02Z",
+      "call_id": "s8-tc1",
+      "tool": "read_document",
+      "attempt": 1,
+      "args": {
+        "doc_id": "refund-exceptions"
+      },
+      "status": "ok",
+      "result_summary": "refund-exceptions.md read: 2 chunks"
+    },
+    {
+      "step_id": "s8-03",
+      "step_type": "model_call",
+      "at": "2026-12-08T09:15:04Z",
+      "turn": 2,
+      "context_chunk_ids": [
+        "refund-exceptions#0"
+      ],
+      "cited_markers": [],
+      "output_ref": "s8-03.out"
+    },
+    {
+      "step_id": "s8-04",
+      "step_type": "decision",
+      "at": "2026-12-08T09:15:05Z",
+      "decision_id": "d8",
+      "action": "refund",
+      "rationale_summary": "the charge is not a duplicate, so the vendor ceiling does not reach it, and nothing above 2000 EUR is pre-approved"
+    },
+    {
+      "step_id": "s8-05",
+      "step_type": "effect",
+      "at": "2026-12-08T09:15:06Z",
+      "decision_id": "d8",
+      "effect_id": "e8",
+      "kind": "refund",
+      "amount": 6000,
+      "currency": "EUR",
+      "target_ref": "customer:umbrella",
+      "irreversible": false
+    }
+  ]
+}

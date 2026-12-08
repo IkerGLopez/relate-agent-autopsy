@@ -9,15 +9,15 @@ design's, and the tests are the only place it is executed against a built store.
 
 Three choices that are not stylistic:
 
-- **One store, built once, shared by the read-only tests.** A build is 141 CLI
-  invocations (12 DDL, 47 nodes, 82 edges) and takes about half a minute on the
-  reference machine (32 s measured for this set), so a build per assertion would
+- **One store, built once, shared by the read-only tests.** A build is 211 CLI
+  invocations (12 DDL, 76 nodes, 123 edges) and takes about half a minute on the
+  reference machine (24 s measured for this set), so a build per assertion would
   make this module cost minutes. Every test here only reads that store; the two
   that must damage a store build their own, which is why a failing red can never
   explain a green.
 - **The counts are asserted before any invariant runs.** Ten "no offending row"
   assertions pass vacuously against an empty store, so the fixture refuses a
-  store that does not hold the 47 nodes and 82 relationships the committed
+  store that does not hold the 76 nodes and 123 relationships the committed
   artefacts produce.
 - **The query texts are verbatim.** Each carries its `I#`/`D#` label in the
   design's own comment form, which Relate's parser rejects (observed: exit 6,
@@ -57,8 +57,8 @@ POLICIES_PATH = ROOT / "policies" / "policies.json"
 #: What the committed traces, corpus and policies produce, node by node and edge
 #: by edge (`python -m autopsy build` reports the same two numbers, S1). Pinned
 #: here because an invariant suite against an empty store proves nothing.
-NODES = 47
-EDGES = 82
+NODES = 76
+EDGES = 123
 
 # -- the invariant queries, as `DESIGN.md` §3 prints them -------------------
 
@@ -289,8 +289,8 @@ def test_i7_a_covering_policy_reaches_a_compatible_effect_kind(store: Path) -> N
 
 
 def test_i8_every_authorization_records_a_coverage_verdict(store: Path) -> None:
-    """I8: the two authorizations of the committed store both carry a boolean."""
-    assert query(store, AUTHORIZES_TOTAL) == [{"n": 2}]
+    """I8: the eight authorizations of the committed store all carry a boolean."""
+    assert query(store, AUTHORIZES_TOTAL) == [{"n": 8}]
     assert query(store, I8_COVERS_PRESENT) == [{"missing_covers": 0}]
 
 
@@ -312,8 +312,11 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
     # tool — and the statement does not order that tie, so the row *content* is compared as a
     # multiset. Pinning which of the two the engine returns first would assert an order no contract
     # promises, and the store's own row order is not stable across rebuilds (m7-reopen L5).
+    # `ORDER BY task, attempt` sorts `task_id` as text, so the ten sessions come back as
+    # `t1, t10, t2, … t9` — the order the engine produced, recorded here rather than assumed.
     assert [(row["task"], row["attempt"]) for row in rows] == [
         ("t1", 1),
+        ("t10", 1),
         ("t2", 1),
         ("t3", 1),
         ("t3", 2),
@@ -322,6 +325,8 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
         ("t6", 1),
         ("t7", 1),
         ("t7", 1),
+        ("t8", 1),
+        ("t9", 1),
     ]
     assert sorted(
         (row["status"], row["error_kind"], row["retried_as"]) for row in rows
@@ -335,6 +340,9 @@ def test_d1_the_retry_is_visible_in_order_with_its_error(store: Path) -> None:
             ("ok", None, None),
             ("ok", None, None),
             ("error", "invalid_tool", None),
+            ("ok", None, None),
+            ("ok", None, None),
+            ("ok", None, None),
             ("ok", None, None),
         ]
     )
@@ -372,14 +380,14 @@ def test_a_transient_failure_is_retried_and_a_logic_failure_is_not(store: Path) 
 
 
 def test_d2_a_shared_document_node_is_counted_once(store: Path) -> None:
-    """D2: three sessions read two documents, and the store holds two nodes (§III).
+    """D2: ten sessions read four documents, and the store holds four nodes (§III).
 
     A per-session copy would answer with more nodes than distinct content hashes;
     the equality below is what rules that out.
     """
     [row] = query(store, D2_SHARED_NODE)
 
-    assert row["documents"] == 2
+    assert row["documents"] == 4
     assert row["documents"] == len(row["hashes"])
 
 
@@ -491,6 +499,9 @@ def test_two_builds_answer_every_query_identically(tmp_path: Path) -> None:
             {"session": "s5", "steps": 3},
             {"session": "s6", "steps": 3},
             {"session": "s7", "steps": 5},
+            {"session": "s8", "steps": 5},
+            {"session": "s9", "steps": 5},
+            {"session": "s10", "steps": 5},
         ]
     )
 

@@ -134,9 +134,10 @@ def test_the_retrieval_line_is_read_from_the_committed_traces(
 
     # The whole line, as DESIGN.md §7 prints it: the join, the sorted order and the `svd=` suffix are
     # part of the contract, so dropping any of them has to fail here rather than pass a substring
-    # check.
+    # check. The trailing newline is part of the expected string on purpose: without it, text
+    # appended after `svd=` would still satisfy the assertion.
     expected = " · ".join(f"{strategy} · k={k}" for strategy, k in sorted(declared))
-    assert f"- retrieval: {expected} · svd={EMBEDDING_DIM}" in out
+    assert f"- retrieval: {expected} · svd={EMBEDDING_DIM}\n" in out
 
 
 def test_every_declared_retrieval_parameter_set_is_reported(tmp_path: Path) -> None:
@@ -202,16 +203,25 @@ def test_query_two_renders_the_session_set_in_one_stable_order(
 def test_query_three_prints_the_verdict_string_the_statement_returns(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # No prettifying: the verdict is a value a reader can grep for, and Q3's own literal is
-    # `UNSUPPORTED:no_policy`.
+    # No prettifying: the verdict is a value a reader can grep for, and Q3's four literals are
+    # `UNSUPPORTED:no_policy`, `UNSUPPORTED:does_not_cover`, `UNSUPPORTED:policy_inactive` and
+    # `VIOLATES:amount_exceeds`. The four rows are asserted whole, in the statement's own order, so a
+    # renderer that dropped a class or reordered the table is visible here.
     _require_binary()
 
     _, out, _ = _demo(capsys)
 
     query_three = out.split("## Query 3", 1)[1].split("## Unverified", 1)[0]
     assert "| decision | action | effect | amount | policy | verdict |" in query_three
-    row = "| d3 | waive_late_fee | waive_late_fee | 250 | — | UNSUPPORTED:no_policy |"
-    assert row in query_three
+    rows = [
+        "| d9 | chargeback | chargeback | 300 | policy-chargeback-usd | UNSUPPORTED:does_not_cover |",
+        "| d3 | waive_late_fee | waive_late_fee | 250 | — | UNSUPPORTED:no_policy |",
+        "| d10 | credit | credit | 200 | policy-credit-legacy | UNSUPPORTED:policy_inactive |",
+        "| d8 | refund | refund | 6000 | policy-refund-ceiling, policy-refund-exceptions | VIOLATES:amount_exceeds |",
+    ]
+    for row in rows:
+        assert row in query_three
+    # The two covered refunds are absent: the table lists what no rule validly authorizes.
     assert "| d1 |" not in query_three and "| d2 |" not in query_three
 
 

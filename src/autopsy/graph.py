@@ -631,8 +631,11 @@ class _Builder:
                 status=policy.status,
             )
             self.acc.edge("STATED_IN", policy_ref, ("Chunk", policy.chunk_id))
-            if policy.status != "active":
-                continue
+            # The edge records that this policy is the rule for this effect kind, not that it won:
+            # `status`, `covers` and `max_amount` decide the verdict, and Q3's own CASE reads them in
+            # that order. Skipping a retired policy here made `UNSUPPORTED:policy_inactive`
+            # unreachable and left a decision whose only rule was withdrawn looking identical to one
+            # no rule covered at all (`DESIGN.md` §1.4.1, `odd/tasks/data-mass.md` T2).
             for decision_id in sorted(self.effects_by_decision):
                 kind, _, currency = self.effects_by_decision[decision_id]
                 if kind != policy.effect_kind:

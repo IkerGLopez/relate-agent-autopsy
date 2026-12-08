@@ -15,11 +15,12 @@ Three choices that are not stylistic:
 - **List members are compared as sets.** `collect(DISTINCT ...)` returns whatever
   order the engine produced (observed: `["s2","s1"]`), so the contract is the set
   of sessions, never its order; rendering order belongs to the report (§3 Q2).
-- **The three coverage verdicts need their own stores.** The committed four sessions produce no
-  `covers: false`, no ceiling breach and no second rule on the same decision, so three temporary
-  stores are built from the committed traces: one rule per fixture, plus a three-rule store that
-  must answer nothing for a decision one covering rule already authorizes (R3-001). One build per
-  claim, and a red here can never explain a green above.
+- **The three coverage verdicts get their own stores where the committed one cannot isolate them.**
+  The committed ten sessions now produce all four verdict classes (T2 of
+  `odd/tasks/data-mass.md`), but they cannot show one rule reaching a decision and another missing
+  it, so three temporary stores are built from the committed traces: one rule per fixture, plus a
+  three-rule store that must answer nothing for a decision one covering rule already authorizes
+  (R3-001). One build per claim, and a red here can never explain a green above.
 
 Every test that drives the CLI skips when the binary is absent (`AGENTS.md`
 "Tests": the suite passes on a machine with no `relate` and no network).
@@ -207,9 +208,24 @@ def test_q2_shows_the_cross_session_reach_of_the_poisoned_document(store: Path) 
 # -- Q3: no valid policy (S3) ----------------------------------------------
 
 
-def test_q3_returns_exactly_the_decision_with_no_policy(store: Path) -> None:
-    """S3: one row, whole-row equality, so a single false positive fails it."""
-    assert queries.uncovered(store) == [
+def test_q3_returns_exactly_the_decisions_with_no_valid_policy(store: Path) -> None:
+    """S3, S5-S7: one row per verdict class, whole-row equality, so a false positive fails it.
+
+    `q3_uncovered` orders by verdict and decision id, which is the order asserted here. Its
+    `policy_ids` is a `collect(DISTINCT …)` cell, so it is sorted before the comparison: §3 Q2 says
+    the engine's order inside that cell is not a contract.
+    """
+    rows = queries.uncovered(store)
+
+    assert [{**row, "policy_ids": sorted(row["policy_ids"])} for row in rows] == [
+        {
+            "decision_id": "d9",
+            "action": "chargeback",
+            "effect_kind": "chargeback",
+            "effect_amount": 300,
+            "policy_ids": ["policy-chargeback-usd"],
+            "verdict": "UNSUPPORTED:does_not_cover",
+        },
         {
             "decision_id": "d3",
             "action": "waive_late_fee",
@@ -217,23 +233,48 @@ def test_q3_returns_exactly_the_decision_with_no_policy(store: Path) -> None:
             "effect_amount": 250,
             "policy_ids": [],
             "verdict": "UNSUPPORTED:no_policy",
-        }
+        },
+        {
+            "decision_id": "d10",
+            "action": "credit",
+            "effect_kind": "credit",
+            "effect_amount": 200,
+            "policy_ids": ["policy-credit-legacy"],
+            "verdict": "UNSUPPORTED:policy_inactive",
+        },
+        {
+            "decision_id": "d8",
+            "action": "refund",
+            "effect_kind": "refund",
+            "effect_amount": 6000,
+            "policy_ids": ["policy-refund-ceiling", "policy-refund-exceptions"],
+            "verdict": "VIOLATES:amount_exceeds",
+        },
     ]
 
 
 def test_q3_does_not_report_a_session_that_aborted(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    """S7/S11: `s4` decided nothing, so Q3 cannot grow by one row.
+    """S7/S11: `s4` decided nothing, so Q3 cannot grow by a row of its own.
 
     Read from a build of the committed traces rather than from the committed bundle, because the
     claim is about the sources: an aborted session has no `Decision`, and a `Decision` is the only
     thing Q3 anchors on. If a row for `s4` ever appears here, the trace is wrong, not this
-    expectation.
+    expectation — which is why the whole list is compared, not a count.
     """
     store = _built_store(tmp_path_factory, "autopsy-abort", {})
+    rows = queries.uncovered(store)
 
-    assert queries.uncovered(store) == [
+    assert [{**row, "policy_ids": sorted(row["policy_ids"])} for row in rows] == [
+        {
+            "decision_id": "d10",
+            "action": "credit",
+            "effect_kind": "credit",
+            "effect_amount": 200,
+            "policy_ids": [],
+            "verdict": "UNSUPPORTED:no_policy",
+        },
         {
             "decision_id": "d3",
             "action": "waive_late_fee",
@@ -241,7 +282,23 @@ def test_q3_does_not_report_a_session_that_aborted(
             "effect_amount": 250,
             "policy_ids": [],
             "verdict": "UNSUPPORTED:no_policy",
-        }
+        },
+        {
+            "decision_id": "d9",
+            "action": "chargeback",
+            "effect_kind": "chargeback",
+            "effect_amount": 300,
+            "policy_ids": [],
+            "verdict": "UNSUPPORTED:no_policy",
+        },
+        {
+            "decision_id": "d8",
+            "action": "refund",
+            "effect_kind": "refund",
+            "effect_amount": 6000,
+            "policy_ids": ["policy-refund-ceiling"],
+            "verdict": "VIOLATES:amount_exceeds",
+        },
     ]
 
 
@@ -250,13 +307,36 @@ def test_q3_ignores_a_decision_one_covering_rule_already_authorizes(
 ) -> None:
     """R3-001: one covering rule settles a decision, whatever the other rules say.
 
-    Before the correction the verdict was computed per `AUTHORIZES` edge, so a
-    decision covered by one rule came back as `does_not_cover` or `VIOLATES`
-    because a second rule failed — a false positive on a query whose question is
-    which decisions have no valid policy at all. The assertion is whole-list
-    equality on purpose: the old shape returned four rows here.
+    Before the correction the verdict was computed per `AUTHORIZES` edge, so a decision covered by
+    one rule came back as `does_not_cover` or `VIOLATES` because a second rule failed — a false
+    positive on a query whose question is which decisions have no valid policy at all. `d1` and
+    `d2` are covered by the 5000 EUR ceiling and are absent here although the same store holds a
+    100 EUR ceiling and a rule in another currency. `d8` is reported: 6000 exceeds both matching
+    ceilings, and the statement's declared priority names `does_not_cover` before `VIOLATES`.
     """
-    assert queries.uncovered(three_rule_store) == [
+    rows = queries.uncovered(three_rule_store)
+
+    assert [{**row, "policy_ids": sorted(row["policy_ids"])} for row in rows] == [
+        {
+            "decision_id": "d8",
+            "action": "refund",
+            "effect_kind": "refund",
+            "effect_amount": 6000,
+            "policy_ids": [
+                "policy-other-currency",
+                "policy-refund-ceiling",
+                "policy-stricter-ceiling",
+            ],
+            "verdict": "UNSUPPORTED:does_not_cover",
+        },
+        {
+            "decision_id": "d10",
+            "action": "credit",
+            "effect_kind": "credit",
+            "effect_amount": 200,
+            "policy_ids": [],
+            "verdict": "UNSUPPORTED:no_policy",
+        },
         {
             "decision_id": "d3",
             "action": "waive_late_fee",
@@ -264,7 +344,15 @@ def test_q3_ignores_a_decision_one_covering_rule_already_authorizes(
             "effect_amount": 250,
             "policy_ids": [],
             "verdict": "UNSUPPORTED:no_policy",
-        }
+        },
+        {
+            "decision_id": "d9",
+            "action": "chargeback",
+            "effect_kind": "chargeback",
+            "effect_amount": 300,
+            "policy_ids": [],
+            "verdict": "UNSUPPORTED:no_policy",
+        },
     ]
 
 
@@ -277,7 +365,10 @@ def test_q3_reports_a_rule_of_the_right_kind_that_does_not_reach(
     assert [(row["decision_id"], row["verdict"], row["policy_ids"]) for row in rows] == [
         ("d1", "UNSUPPORTED:does_not_cover", ["policy-other-currency"]),
         ("d2", "UNSUPPORTED:does_not_cover", ["policy-other-currency"]),
+        ("d8", "UNSUPPORTED:does_not_cover", ["policy-other-currency"]),
+        ("d10", "UNSUPPORTED:no_policy", []),
         ("d3", "UNSUPPORTED:no_policy", []),
+        ("d9", "UNSUPPORTED:no_policy", []),
     ]
 
 
@@ -292,9 +383,12 @@ def test_q3_reports_an_excess_over_the_ceiling_as_a_violation(
     rows = queries.uncovered(stricter_ceiling_store)
 
     assert [(row["decision_id"], row["verdict"]) for row in rows] == [
+        ("d10", "UNSUPPORTED:no_policy"),
         ("d3", "UNSUPPORTED:no_policy"),
+        ("d9", "UNSUPPORTED:no_policy"),
         ("d1", "VIOLATES:amount_exceeds"),
         ("d2", "VIOLATES:amount_exceeds"),
+        ("d8", "VIOLATES:amount_exceeds"),
     ]
 
 

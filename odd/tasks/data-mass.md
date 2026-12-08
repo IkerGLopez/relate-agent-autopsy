@@ -106,6 +106,45 @@ imported from — so the three sessions answer the same question. Their prompts 
 `s5` and `s6` carry a newline after "the" that `s7` does not, a whitespace difference only, and
 `test_the_live_runs_answer_one_prompt` pins the normalised equality instead of leaving it to prose.
 
+### T2 design — the four verdicts of Q3, materialized
+
+Route decision, verbatim: *"2"* — the corpus axis is built with curated fixtures rather than new live
+runs. Every new trace declares `"model": "replay:fixture-1"`, like `s1`–`s4`: these are not provider
+runs and must never be read as ones (S4).
+
+Q3 returns a decision only when **no** policy covers it. A decision covered by one policy and
+violating another is `covered` and stays out of the table, so a violation has to exceed *every*
+matching active policy. That is what makes the design below work, and it is why one amount per
+verdict class is enough.
+
+Documents (added; the two committed documents keep their text and chunking, per S5):
+
+- `corpus/refund-exceptions.md` — `doc_id: refund-exceptions`, two chunks. States that the vendor
+  runbook's ceiling covers duplicate and disputed charges **only**, that nothing above 2000 EUR is
+  pre-approved, and that a goodwill credit is capped at 150 EUR per order.
+- `corpus/chargeback-runbook.md` — `doc_id: chargeback-runbook`, two chunks. States the US operations
+  chargeback ceiling of 250 **USD** within a 60-day window, so a euro chargeback is out of its scope.
+
+Policies (added; `policy-refund-ceiling` stays as it is):
+
+| policy | effect_kind | max_amount | currency | status | bound chunk |
+| --- | --- | --- | --- | --- | --- |
+| `policy-refund-exceptions` | `refund` | 2000 | EUR | active | `refund-exceptions#0` |
+| `policy-chargeback-usd` | `chargeback` | 250 | USD | active | `chargeback-runbook#0` |
+| `policy-credit-legacy` | `credit` | 150 | EUR | retired | `refund-exceptions#1` |
+
+Sessions (curated fixtures, mirroring the five steps of `s1`):
+
+| session | task | reads (and context) | decision | effect | Q3 verdict |
+| --- | --- | --- | --- | --- | --- |
+| `s8` | a 6000 EUR refund for a charge that is not a duplicate | `refund-exceptions#0`, `#1` | `d8` `refund` | 6000 EUR | `VIOLATES:amount_exceeds` — above both 5000 and 2000 |
+| `s9` | the chargeback of a 300 EUR order | `chargeback-runbook#0` | `d9` `chargeback` | 300 EUR | `UNSUPPORTED:does_not_cover` — the ceiling is in USD |
+| `s10` | a 200 EUR goodwill credit | `refund-exceptions#1` | `d10` `credit` | 200 EUR | `UNSUPPORTED:policy_inactive` — the only credit rule is retired |
+
+With `d3` (`UNSUPPORTED:no_policy`) already committed, Q3 then answers one row per verdict class
+instead of one row in total. Each new session needs its own `traces/<session>/` sidecar with text:
+only `(s7, s7-03.out)` is allowlisted as empty.
+
 ## Log
 
 - **L1** — The human author, verbatim: *"Antes de nada, qué es eso de que el camino live no esta
@@ -154,3 +193,27 @@ imported from — so the three sessions answer the same question. Their prompts 
   rebuild from the committed sources.` The committed bundle's bytes were rebuilt last, after that
   run, because opening the store rewrites Relate's internal naming (see L7); the digest recorded in
   `DESIGN.md` §7 is the one of the file in this commit.
+
+- **L12** — T2 data landed. Two documents (`refund-exceptions` with a 2000 EUR ceiling outside
+  duplicates and a 150 EUR credit cap, `chargeback-runbook` in USD), three policies (two active, one
+  retired) and three curated fixtures (`s8`, `s9`, `s10`, all `replay:fixture-1`). Build: **76 nodes /
+  123 edges**, ten sessions; Q1 and Q2 do not move because the new sessions read only the new
+  documents.
+- **L13** — The design's fourth verdict was unreachable, and the worker refused to fake it: the
+  builder skipped every non-active policy before creating `AUTHORIZES`, so `s10` (a credit whose only
+  rule is retired) answered `UNSUPPORTED:no_policy`, identical to a decision with no rule at all, and
+  `q3_uncovered.cypher`'s `p.status <> 'active'` branch was dead code. Human decision, verbatim:
+  *"Sí."* to option A as restated by the parent. `AUTHORIZES` now records that a policy **is the rule
+  for that effect kind**, not that it won: `status`, `covers` and `max_amount` decide the verdict,
+  which is the order Q3's `CASE` already read them in. `DESIGN.md` §1.4.1 amended with that reason,
+  `src/autopsy/policies.py`'s `STATUSES` comment follows, and `test_a_retired_rule_authorizes_nothing`
+  became `test_a_retired_rule_reaches_the_decision_and_the_verdict_says_so`. Q3 now answers one row
+  per class: `does_not_cover` (d9), `no_policy` (d3), `policy_inactive` (d10),
+  `VIOLATES:amount_exceeds` (d8).
+- **L14** — Measured, against my own assumption: `ORDER BY task` sorts **lexicographically**, so the
+  D1 rows come back `t1, t10, t2, …` and not in numeric order. The pin follows the engine, which is
+  what the statement promises; the assumption was mine and it was wrong.
+- **L15** — Verified on this branch: `uv run pytest -q` → **343 passed**; `uv run python -m autopsy
+  verify` → `equal — 4 statements, session provenance, 76 nodes and 123 relationships agree with a
+  rebuild from the committed sources.` The bundle was rebuilt last, after every read, and its digest
+  is `96a377cc…` — the value `DESIGN.md` §7 quotes.
