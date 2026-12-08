@@ -297,6 +297,9 @@ def test_i7_a_covering_policy_reaches_a_compatible_effect_kind(store: Path) -> N
 def test_i8_every_authorization_records_a_coverage_verdict(store: Path) -> None:
     """I8: the eight authorizations of the committed store all carry a boolean."""
     assert query(store, AUTHORIZES_TOTAL) == [{"n": 8}]
+    # The coverage verdict is the half that reads `AUTHORIZES` itself: every authorization names a
+    # policy and a `covers` value, so a zero here is the invariant holding on all eight.
+    assert query(store, I8_COVERS_PRESENT) == [{"missing_covers": 0}]
 
 
 def test_the_store_says_why_each_run_that_observed_an_ending_stopped(store: Path) -> None:
@@ -325,7 +328,6 @@ def test_the_store_says_why_each_run_that_observed_an_ending_stopped(store: Path
         "s8",
         "s9",
     ]
-    assert query(store, I8_COVERS_PRESENT) == [{"missing_covers": 0}]
 
 
 # -- D1 and D2: what the demo shows ----------------------------------------

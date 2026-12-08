@@ -44,7 +44,7 @@ are used:
   decision). `READ` is deliberately not `INFLUENCED`: retrieval is an offer, influence is a fact about
   a prompt, and that asymmetry is what makes question 1 answerable.
 
-Ten sessions, four documents, four policies. Session 1 and session 2 both read the same chunk —
+Eleven sessions, four documents, four policies. Session 1 and session 2 both read the same chunk —
 `#0` of `corpus/refunds.md`, a vendor copy of a refund runbook — and both leaned on it to approve a
 refund. Session 3 waives a late fee instead, and no rule in `policies/policies.json` is of that
 effect kind. Session 4 calls a tool the session does not have, and aborts: the store records that
@@ -127,8 +127,9 @@ What you should see, in the same order: `demo` prints a provenance header, the t
 their Cypher, and an `Unverified` list, exiting 0; `verify` prints
 `store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree with a rebuild from the committed sources.`;
 `pytest` is green without a network and without a `relate` binary, because the tests that need the CLI
-drive a stand-in process. The bundle's sha256 is identical before and after `demo`: the report reads
-the committed store, it never rebuilds it. Only step 1 touches the network — it resolves the locked
+drive a stand-in process. `demo` reads the committed store and never rebuilds it, so its rows are the
+same before and after; its sha256 is not, because opening the store rewrites Relate's internal naming
+(`DESIGN.md` §7). Only step 1 touches the network — it resolves the locked
 versions, or installs them from a warm `uv` cache — and nothing after it does.
 
 `build` is deliberately **not** one of the five, because it rewrites the deliverable. Run it when you
