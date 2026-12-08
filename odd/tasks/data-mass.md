@@ -272,8 +272,10 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   stays reproducible.
 - **L19** — T4 closed the counting half and the review debt. Measured on this branch: `uv run
   pytest -q` -> **348 passed** (347 plus the committed-level stop test); `uv run python -m autopsy
-  verify` -> `equal`; `build` -> 80 nodes / 128 edges in **22.96 s**; digest `173c1d7e…`, the value
-  §7 now quotes. The five informational findings of the review on `90141f5` and what happened to
+  verify` -> `equal`; `build` -> 80 nodes / 128 edges in **22.96 s**; digest `173c1d7e…`, the bytes
+  `9a8d99b` carried. §7 quotes the newest digest rather than that one, because every rebuild moves
+  the bundle's bytes (L18): the value a document can quote is the one of the revision that holds
+  it, never a constant. The five informational findings of the review on `90141f5` and what happened to
   each: `R3-stopped-unpinned-at-committed-level` — closed for real,
   `test_the_store_says_why_each_run_that_observed_an_ending_stopped` reads `Session.stopped` from the
   built store and asserts the four declared endings plus the seven absences, so deleting `x_stopped`
@@ -289,3 +291,16 @@ only `(s7, s7-03.out)` is allowlisted as empty.
   because its own heading dates it ("Accepted at M3 (2026-11-30)") and putting today's six readers
   inside a milestone record would falsify that record; one live number set, one dated set, and no
   block mixing two eras.
+- **L20** — The three findings of the review on `0e71720` are closed, and one of them was a real
+  hole in the rule rather than in the prose. `R3-maxtokens-stop-gap`: the consistency check refused a
+  decision or an effect only when `x_stopped` was `max_steps`, while `max_tokens` is the other
+  budget-shaped member of the same closed set, so a session could report having run out of budget and
+  having decided in the same document. The rule now reads `BUDGET_STOP_REASONS` (both members), the
+  message names the reason it read, and the red was observed first:
+  `test_a_session_out_of_its_token_budget_cannot_also_have_decided` failed with `DID NOT RAISE
+  TraceError` before the change and passes after. `R3-digest-crossref-mismatch`: L19 no longer claims
+  §7 quotes the digest that commit carried — it names the bytes of `9a8d99b` and states the rule this
+  feature learned twice (L18), that §7 quotes the bytes of the revision holding it. `R3-d2-docstring-
+  count`: D2's docstring says eleven sessions, matching the set the store turns out to have.
+  Measured: `uv run pytest -q` -> **349 passed** (348 plus the token-budget test); `verify` ->
+  `equal`; rebuild last -> 80 nodes / 128 edges, digest `83821a4a…`, the value §7 now quotes.

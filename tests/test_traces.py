@@ -421,9 +421,27 @@ def test_a_session_out_of_its_step_budget_cannot_also_have_decided(
 
     assert problems == (
         "steps[6]: records the step type 'decision', but x_stopped says the session ran out of its"
-        " step budget",
+        " budget ('max_steps')",
         "steps[7]: records the step type 'effect', but x_stopped says the session ran out of its"
-        " step budget",
+        " budget ('max_steps')",
+    )
+
+
+def test_a_session_out_of_its_token_budget_cannot_also_have_decided(
+    sample_trace: dict[str, Any], tmp_path: Path
+) -> None:
+    # `max_tokens` is the other budget-shaped reason in the same closed vocabulary, so the rule that
+    # refuses a budget stop which also reports a decision has to cover it: otherwise one member of
+    # the set can still produce the contradiction the rule exists to refuse.
+    sample_trace["x_stopped"] = "max_tokens"
+
+    problems = _problems(sample_trace, tmp_path)
+
+    assert problems == (
+        "steps[6]: records the step type 'decision', but x_stopped says the session ran out of its"
+        " budget ('max_tokens')",
+        "steps[7]: records the step type 'effect', but x_stopped says the session ran out of its"
+        " budget ('max_tokens')",
     )
 
 

@@ -68,6 +68,11 @@ STOP_REASONS = frozenset(
     }
 )
 
+#: The reasons that mean the loop ended because it ran out of room, not because it was done. They
+#: share one consequence: a session that ended this way was still trying to reach a decision, so a
+#: trace that declares one and records a decision or an effect says two things about one session.
+BUDGET_STOP_REASONS = frozenset({STOP_MAX_STEPS, STOP_MAX_TOKENS})
+
 ERROR_MESSAGE_LIMIT = 200
 
 STEP_ID_PATTERN = re.compile(r"^s[0-9]+-[0-9]{2,}$")
@@ -359,8 +364,10 @@ def _check_declared_stop(document: Mapping[str, Any], report: _Report) -> None:
 
     The key is a producer extension (§4.2), so the schema preserves it without validating it — and
     a diagnostic nobody checks is a comment, not evidence. Two rules make it one: its value is a
-    member of the closed set the loop returns, and a session that ran out of its step budget cannot
-    also have decided or acted, because a decision is what that loop was still trying to reach.
+    member of the closed set the loop returns, and a session that ran out of its budget cannot also
+    have decided or acted, because a decision is what that loop was still trying to reach. Both
+    budget-shaped reasons carry that consequence, which is why the rule reads
+    :data:`BUDGET_STOP_REASONS` and not one member of it.
 
     Silence stays legal. A curated fixture ran no loop, so it has no ending to observe, and
     declaring one for it would author an observation rather than record it (principle II).
@@ -371,7 +378,7 @@ def _check_declared_stop(document: Mapping[str, Any], report: _Report) -> None:
     if not isinstance(stopped, str) or stopped not in STOP_REASONS:
         report.add("x_stopped", "not one of " + _kind_list(STOP_REASONS))
         return
-    if stopped != STOP_MAX_STEPS:
+    if stopped not in BUDGET_STOP_REASONS:
         return
     steps = document.get("steps")
     if not isinstance(steps, list):
@@ -384,7 +391,7 @@ def _check_declared_stop(document: Mapping[str, Any], report: _Report) -> None:
             report.add(
                 _index("steps", position),
                 f"records the step type {kind!r}, but x_stopped says the session ran out of its"
-                " step budget",
+                f" budget ({stopped!r})",
             )
 
 

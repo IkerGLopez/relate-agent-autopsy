@@ -418,7 +418,7 @@ def test_a_transient_failure_is_retried_and_a_logic_failure_is_not(store: Path) 
 
 
 def test_d2_a_shared_document_node_is_counted_once(store: Path) -> None:
-    """D2: ten sessions read four documents, and the store holds four nodes (§III).
+    """D2: eleven sessions read four documents, and the store holds four nodes (§III).
 
     A per-session copy would answer with more nodes than distinct content hashes;
     the equality below is what rules that out.
