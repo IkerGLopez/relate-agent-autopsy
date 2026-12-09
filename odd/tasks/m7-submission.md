@@ -315,3 +315,10 @@ wrong thing.
   verify` answered `equal` (4 statements, session provenance, 80 nodes, 128 relationships) and
   `sha256sum store/autopsy.rl` returned `f40f6eab…7198bf6` before and after. The suite was not re-run
   there: it reads no file these commits touch. S3 and S4 stay pending, as L8 says.
+
+- **L10 (2026-12-09)** — CI, after the push. Two `tests` runs on `main` are **success**: `48308295498`
+  on `7686627` (22s) and `48308416860` on `8d63132` (21s), read with `gh.exe`. L8's "Nothing was
+  pushed, so no CI run exists for this branch" was true when the record was written and is history: the
+  push that followed produced the two runs above. The suite therefore also ran on a Linux runner at the
+  delivered commit; it stays evidence, never a gate (R5). S3 and S4 are untouched by this and stay
+  pending.
