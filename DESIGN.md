@@ -935,13 +935,18 @@ no absolute URL other than the loopback endpoint.
 - The page reads the committed `store/autopsy.rl` **read-only** through a loopback Query API —
   `relate serve -d store/autopsy.rl --read-only --http PORT --auth none`, one statement per request
   to `POST /db/neo4j/query/v2` — and runs the same three queries, carried verbatim from `queries/`
-  so the viewer cannot drift from the catalogue.
+  so the viewer cannot drift from the catalogue. It runs `queries/q0_ids.cypher` once more, before
+  the first panel, because both parameters are choices and not free text (see the next bullet).
 - Three presets, each rendering a table and, for Q1B and Q2, a graph laid out from the query's own
-  result rows. Q1B is a horizontal path, one arrow per hop. Q2 is one document at the centre of a ring
-  of its sessions: every seat is an equal slice of the ring, seats are handed out in an order each
-  session's own id hash fixes, the cluster is turned once by the document's own id, and the ring's
-  radius is **searched** until no box and no edge label is within its own gap of another. Layout is
-  deterministic: no clock, no random number, no array order, no physics, no time-based animation.
+  result rows. A parameter is a dropdown and never a text box: the options are `q0_ids`' own row, so
+  an identifier a reader cannot guess from the page — `d10`, `chargeback-runbook` — is still
+  reachable, and a list the store does not fill renders the control inert with `Run` rather than
+  offering a field that would answer with an empty table. Q1B is a horizontal path, one arrow per
+  hop. Q2 is one document at the centre of a ring of its sessions: every seat is an equal slice of
+  the ring, seats are handed out in an order each session's own id hash fixes, the cluster is turned
+  once by the document's own id, and the ring's radius is **searched** until no box and no edge label
+  is within its own gap of another. Layout is deterministic: no clock, no random number, no array
+  order, no physics, no time-based animation.
 - No write path, no authentication, no credential, no internet, nothing that needs a network beyond
   loopback. If it cannot read the committed bundle offline, it is not shipped.
 

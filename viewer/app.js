@@ -2,7 +2,7 @@
 //
 // There is no framework and no dependency here on purpose (DESIGN.md §5): the page speaks the
 // HTTP Query API v2 that `relate serve` already hosts, so what it displays is the deliverable
-// itself and never a copy of it. `queries.json` carries the four statements verbatim from
+// itself and never a copy of it. `queries.json` carries the five statements verbatim from
 // `queries/`; `tests/test_viewer.py` fails when the two disagree.
 "use strict";
 
@@ -10,7 +10,7 @@ const DEFAULT_PORT = "7699";
 const DATABASE = "neo4j";
 const SERVE_COMMAND = "relate serve -d store/autopsy.rl --read-only --http " + DEFAULT_PORT + " --auth none";
 
-const state = { preset: "q1", queries: {}, busy: false };
+const state = { preset: "q1", queries: {}, choices: {}, choicesNote: "", busy: false };
 
 // ---------------------------------------------------------------- transport
 
@@ -48,14 +48,16 @@ async function runStatement(statement, parameters) {
 
 const PRESETS = {
   q1: {
-    param: { name: "decision_id", label: "decision_id", value: "d1" },
+    // `prefer` is a preference and never a claim: the option list belongs to the store, so an id
+    // that is no longer there simply loses the selection instead of being offered anyway.
+    param: { name: "decision_id", label: "decision_id", choices: "decision_ids", prefer: "d1" },
     steps: [
       { query: "q1a_evidence", title: "Q1A — the evidence behind one decision", render: renderTable },
       { query: "q1b_chain", title: "Q1B — the same answer as one ordered path", render: renderPath },
     ],
   },
   q2: {
-    param: { name: "document_id", label: "document_id", value: "doc-poison" },
+    param: { name: "document_id", label: "document_id", choices: "document_ids", prefer: "doc-poison" },
     steps: [
       { query: "q2_fanout", title: "Q2 — sessions sharing one document", render: renderFanout },
     ],
@@ -495,6 +497,26 @@ async function loadQueries() {
   return response.json();
 }
 
+// The option lists are the store's and never the page's: an id a reader may bind is one the
+// committed bundle actually holds, and a copy carried here would rot the day a trace is rebuilt
+// (DESIGN.md §5). The preset declaration is the single place that says which list a parameter reads.
+const CHOICE_LISTS = [
+  ...new Set(Object.values(PRESETS).filter((preset) => preset.param).map((preset) => preset.param.choices)),
+];
+
+async function loadChoices() {
+  const { fields, values } = await runStatement(state.queries["q0_ids"], {});
+  // Named access, as everywhere else: the column order a RETURN happens to emit is not a contract.
+  const row = values.length ? Object.fromEntries(fields.map((name, i) => [name, values[0][i]])) : {};
+  const choices = {};
+  for (const name of CHOICE_LISTS) {
+    // Sorted here and only here: `collect(DISTINCT ...)` order is not a contract
+    // (queries/README.md), so an unsorted dropdown would reshuffle between two reloads of one store.
+    choices[name] = (row[name] || []).map(String).sort();
+  }
+  return choices;
+}
+
 function setStatus(text, failed) {
   const node = document.getElementById("status");
   node.textContent = text;
@@ -521,10 +543,24 @@ function renderParams() {
   host.replaceChildren();
   const spec = PRESETS[state.preset].param;
   if (!spec) return;
-  const input = el("input", { type: "text", id: "param-" + spec.name, value: spec.value, size: 18 });
-  input.addEventListener("keydown", (event) => { if (event.key === "Enter") void render(); });
-  host.append(el("label", {}, spec.label, input));
+  const choices = state.choices[spec.choices] || [];
+  // A dropdown and not a text box: `d10` is not something a reader guesses from a page that never
+  // names it, and a typed identifier that does not exist answers with an empty table instead of a
+  // reason. Changing the selection runs the panel, so the drawing follows the choice.
+  const select = el("select", { id: "param-" + spec.name });
+  if (choices.length) {
+    for (const choice of choices) select.append(el("option", { value: choice }, choice));
+    if (choices.includes(spec.prefer)) select.value = spec.prefer;
+  } else {
+    // No ids is not a control: it says so in the field's place, and `Run` goes inert with it,
+    // rather than offering a box that cannot be operated.
+    select.append(el("option", { value: "" }, "no " + spec.label + " in the store"));
+    select.disabled = true;
+  }
+  select.addEventListener("change", () => void render());
+  host.append(el("label", {}, spec.label, select));
   const run = el("button", { type: "button", id: "run" }, "Run");
+  run.disabled = choices.length === 0;
   run.addEventListener("click", () => void render());
   host.append(run);
 }
@@ -537,13 +573,21 @@ async function render() {
   output.replaceChildren();
   const preset = PRESETS[state.preset];
   const params = {};
-  if (preset.param) {
-    const input = document.getElementById("param-" + preset.param.name);
-    params[preset.param.name] = input ? input.value : preset.param.value;
-  }
   const started = performance.now();
   let rowsSeen = 0;
   try {
+    if (preset.param) {
+      const control = document.getElementById("param-" + preset.param.name);
+      const chosen = control ? control.value : "";
+      // An unbound `$name` is an empty match on the engine side, so running with nobody's choice
+      // would paint an empty table where a reason belongs (src/autopsy/queries.py refuses the same
+      // silence for the CLI path).
+      if (!chosen) {
+        throw new Error(state.choicesNote ||
+          "no " + preset.param.label + " to bind: the committed store offers none for this parameter.");
+      }
+      params[preset.param.name] = chosen;
+    }
     for (const step of preset.steps) {
       // The statement is named before it runs, and the count of what it returned is appended after:
       // a number on this page exists only once a response has carried it.
@@ -595,6 +639,13 @@ function selectPreset(name) {
 
 async function main() {
   state.queries = await loadQueries();
+  try {
+    state.choices = await loadChoices();
+  } catch (error) {
+    // The endpoint is the only source of a valid id, so this is not fatal: the control renders
+    // inert and the reason is kept for the reader, who would otherwise just see an empty dropdown.
+    state.choicesNote = error.message;
+  }
   for (const button of document.querySelectorAll("#presets button")) {
     button.addEventListener("click", () => selectPreset(button.dataset.preset));
   }

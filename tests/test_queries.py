@@ -129,7 +129,7 @@ def stricter_ceiling_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
 # -- the catalogue itself --------------------------------------------------
 
 
-def test_the_catalogue_is_the_four_committed_statements() -> None:
+def test_the_catalogue_is_the_five_committed_statements() -> None:
     """One home for the text: the files on disk are exactly the declared catalogue."""
     files = sorted(path.stem for path in queries.QUERY_DIR.glob("*.cypher"))
 
@@ -150,6 +150,20 @@ def test_a_query_refuses_a_parameter_outside_its_catalogue() -> None:
 
     with pytest.raises(queries.QueryError, match="takes no parameter"):
         queries.run("q3_uncovered", "no-store-is-touched.rl", {"decision_id": "d1"})
+
+
+def test_the_picker_statement_names_every_id_a_parameter_can_bind(store: Path) -> None:
+    """§5: the dropdown is the store's own list — one row, no duplicates, nothing invented."""
+    rows = queries.run("q0_ids", store)
+
+    assert len(rows) == 1, f"the picker is one row: a second one is a second answer ({len(rows)})"
+    [row] = rows
+    assert len(row["decision_ids"]) == len(set(row["decision_ids"])), "DISTINCT left a duplicate"
+    assert len(row["document_ids"]) == len(set(row["document_ids"])), "DISTINCT left a duplicate"
+    # The ids this file and the viewer's presets already bind: a dropdown missing one of them cannot
+    # reach a decision the store answers for.
+    assert {"d1", "d2", "d3"} <= set(row["decision_ids"])
+    assert "doc-poison" in row["document_ids"]
 
 
 # -- Q1: the causal path (S1) ----------------------------------------------

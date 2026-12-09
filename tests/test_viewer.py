@@ -23,7 +23,7 @@ import pytest
 VIEWER = Path("viewer")
 QUERIES = Path("queries")
 
-STATEMENTS = ("q1a_evidence", "q1b_chain", "q2_fanout", "q3_uncovered")
+STATEMENTS = ("q0_ids", "q1a_evidence", "q1b_chain", "q2_fanout", "q3_uncovered")
 
 # A statement that mutates is the one thing this page must never send: the viewer's whole claim is
 # that it shows the committed store, and a write would make the picture describe something else.
@@ -39,9 +39,24 @@ def test_embedded_statement_is_the_catalogue_file_byte_for_byte(name: str) -> No
     assert embedded[name] == (QUERIES / f"{name}.cypher").read_text(encoding="utf-8")
 
 
-def test_embedded_set_is_exactly_the_four_statements() -> None:
+def test_embedded_set_is_exactly_the_five_statements() -> None:
     embedded = json.loads((VIEWER / "queries.json").read_text(encoding="utf-8"))
     assert tuple(embedded) == STATEMENTS
+
+
+def test_every_parameter_reads_the_option_list_the_picker_returns() -> None:
+    # §5 says the ids a parameter binds are the store's, never a copy the page carries. The join is by
+    # name: `PRESETS` names the option list each parameter reads and `q0_ids` is the only thing that
+    # returns those lists, so renaming one side fails here instead of leaving a reader with an empty
+    # dropdown over a store that does have ids.
+    app = (VIEWER / "app.js").read_text(encoding="utf-8")
+    picker = json.loads((VIEWER / "queries.json").read_text(encoding="utf-8"))["q0_ids"]
+
+    assert 'el("select"' in app, "the parameter control is not a dropdown"
+    declared = set(re.findall(r'choices:\s*"(\w+)"', app))
+    assert declared, "no preset declares the option list its parameter reads"
+    for name in declared:
+        assert re.search(rf"\bAS {name}\b", picker), f"q0_ids returns no column called {name}"
 
 
 @pytest.mark.parametrize("name", STATEMENTS)

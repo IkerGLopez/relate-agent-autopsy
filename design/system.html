@@ -286,7 +286,7 @@
       <div class="ratio">1.39:1 on bg · 1.27:1 on surface</div></div>
     <div class="swatch"><div class="chip" style="background:var(--control-line)"></div>
       <div class="tok">--control-line</div><div class="hex">#77877d</div>
-      <div class="use">The boundary of a control: a tab, an input, the run button.</div>
+      <div class="use">The boundary of a control: a tab, the parameter dropdown, the run button.</div>
       <div class="ratio">3.57:1 on bg · 3.27:1 on surface</div></div>
     <div class="swatch"><div class="chip" style="background:var(--ink)"></div>
       <div class="tok">--ink</div><div class="hex">#172c27</div>
@@ -538,10 +538,9 @@
     command sits in a <code>--bg</code> block with its own line breaks kept: a re-wrapped command
     cannot be copied. A banner that cannot name its fix is not finished.</p>
 
-  <h3>Field — the edge is the only thing that says "type here"</h3>
+  <h3>Field — the edge is the only thing that says it can be operated</h3>
   <div class="demo"><div class="fields">
-    <label>decision_id<input value="d1"></label>
-    <label>document_id<input value="doc-poison"></label>
+    <label>decision_id<select><option>d1</option><option>d10</option><option>d2</option></select></label>
     <button type="button" class="run">Run</button>
   </div></div>
   <p class="note" style="margin-top:calc(-1 * var(--sp-1))">Label above in <code>--dim</code> sans

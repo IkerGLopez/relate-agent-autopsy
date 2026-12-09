@@ -316,7 +316,8 @@ nav button.active .tab-num {
   padding: var(--sp-2) var(--sp-3);
   background: var(--bg);
   color: var(--ink);
-  /* An input's edge is the only thing that says "type here", so it takes the 3:1 control line. */
+  /* A control's edge is the only thing that says it can be operated, so it takes the 3:1 control
+     line — a dropdown's included, whether it holds a typed value or a chosen one. */
   border: 1px solid var(--control-line);
   border-radius: var(--r-sm);
   font: 400 var(--fs-dense) / 1.4 var(--mono);
@@ -333,9 +334,21 @@ nav button.active .tab-num {
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-#run:hover {
+/* Hover paints a control that would act: an inert `Run` keeps its ground, or the highlight would
+   advertise an action the button no longer performs. */
+#run:not(:disabled):hover {
   background: var(--surface-active);
   color: var(--accent);
+}
+
+/* A control that cannot be operated must not look like one: when the store offers no id to bind,
+   the dropdown and the button that would run it go inert together, and their edge drops to the
+   token that means "not a control" rather than the one that says "operate me". */
+#params select:disabled,
+#run:disabled {
+  color: var(--dim);
+  border-color: var(--line);
+  cursor: not-allowed;
 }
 
 /* --------------------------------------------------------- one query step */

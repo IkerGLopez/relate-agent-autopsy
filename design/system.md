@@ -44,7 +44,7 @@ ratios in section 7, not by eye.
 | `--surface` | `#eaf0ea` | figures, quiet blocks, inline code, the footer bar |
 | `--surface-active` | `#dce8df` | the active tab, a graph node's fill, a hovered table row |
 | `--line` | `#cdd8ce` | panels and separators: a figure's edge, a table row, the footer's top rule |
-| `--control-line` | `#77877d` | the boundary of a control: a tab, a text input, `Run` |
+| `--control-line` | `#77877d` | the boundary of a control: a tab, the parameter dropdown, `Run` |
 | `--ink` | `#172c27` | primary text and data values |
 | `--dim` | `#505b55` | secondary text: labels, captions, null cells, edges, provenance |
 | `--accent` | `#28594e` | the active state, a node's stroke, the row count, one emphasis per screen |
@@ -54,7 +54,7 @@ and it measures 7.54:1 on `--bg`, which lets it act as both a mark and a text co
 second token.
 
 **Two line tokens, two jobs.** `--control-line` draws the edge of something a reader can operate:
-the three tabs, a text input, `Run`. `--line` draws everything that is not a control: figure
+the three tabs, the parameter dropdown, `Run`. `--line` draws everything that is not a control: figure
 edges, table row separators, the footer's rule. The split exists because a control's edge is the
 only thing that says *this is a control*, so it must clear 3:1 against the ground (section 7),
 while a separator carries no such duty — lifting `--line` to 3:1 would draw a grid over the page.
@@ -243,7 +243,7 @@ line must name the statement. `6 of 11 sessions` passes. `Graph health: 94%` is 
 
 | Token | Value | Usage |
 | --- | --- | --- |
-| `--r-sm` | `2px` | tabs, inputs, `Run`, verdict chips, inline code, an alert's command block |
+| `--r-sm` | `2px` | tabs, the parameter dropdown, `Run`, verdict chips, inline code, an alert's command block |
 | `--r-md` | `4px` | figures, alerts, and a graph node's `rx` |
 | `--r-full` | `999px` | reserved and unused — see below |
 | `--dur` | `120ms` | hover, focus, active — the only transitions that exist |
@@ -275,7 +275,7 @@ node positions come from a hash of the node's identity, not from an animation se
 | **Figure and graph** | `--surface` fill, `--line` border, `--r-md`, `--sp-5` inset; `figcaption` mono at `--fs-label` in `--dim`, and the `figcaption` is the drawing's only description — the SVG is `aria-hidden`, so the sentence is announced once rather than twice. Nodes are **40 units tall** in the drawing's own coordinates, `--surface-active` fill, `--accent` 1.4 stroke, `rx` from `--r-md`. Two text slots — `svg .node .node-kind` for the entity type at 10 px uppercase `--dim`, `svg .node .node-id` for the identifier at 14 px `--ink`. A row that carries no identifier draws one centred label rather than inventing a second line. The drawing scales to the figure's width, so `figure svg` carries a 34 rem floor and `.figure-canvas` owns the horizontal scroll below it: at 375 the alternative is a 14 px identifier painted at about 6 px. Edges `--dim` at 1.5, labels 14 px `--ink` with a 5 px `--surface` halo so a label crossing its own line stays readable. `Q1B` puts **one arrowhead per hop**, because direction is part of the answer; `Q2` draws **none**, because an aggregate asserts no order. |
 | **Verdict chip** | Rectangular: `--r-sm`, `-bg` fill with the matching text colour, mono `--fs-label`. The chip carries the exact token the statement returned, colon included — `UNSUPPORTED:no_policy` — because the word is the evidence and the frame only adds emphasis (N8). `VIOLATES:*` takes `--bad`, `UNSUPPORTED:*` takes `--warn`, `covered` takes `--ok` and stays reserved until a row returns it. |
 | **Alert** | Neutral `--line` frame over `--warn-bg`, or over `--bad-bg` when the state is a failure; `--r-md`, `--sp-4` inset. The first line is one word — `Failure` or `Notice` — uppercase `--fs-label` in `--bad` or `--warn`; the body follows in `--ink`. A message that is a command is set in a `--bg` block with `--r-sm`, its own line breaks preserved, because a re-wrapped command cannot be copied. The frame never takes the state colour (N20). |
-| **Field** | Label above its control, sans 600 at `--fs-label` in `--dim`. The control: `--bg` fill, 1 px `--control-line` border, `--r-sm`, mono value at `--fs-dense`. Its edge is the only thing that says "type here", so it takes the 3:1 token. `Run` is a `--surface` control with the same border, `--r-sm`, and a 600 label. |
+| **Field** | Label above its control, sans 600 at `--fs-label` in `--dim`. The control: `--bg` fill, 1 px `--control-line` border, `--r-sm`, mono value at `--fs-dense`. Its edge is the only thing that says a reader can operate it, so it takes the 3:1 token. A control the store leaves no value for is inert, and takes `--line` instead — the token that means *not a control* — with `Run` going inert beside it rather than offering an action it cannot perform. `Run` is a `--surface` control with the same border, `--r-sm`, and a 600 label. |
 | **Footer** | `position: sticky`, **not `fixed`**, plus `margin-top: auto` in a flex column. A sticky bar keeps its own space at the end of the document, so a footer that wraps to three lines at 375 px cannot hide the last row of the last figure — the failure `fixed` causes and the reason this is not `fixed`. Full width, `--surface` fill, `--line` top rule, mono at `--fs-label` in `--dim`, with `--bad` spent only on the `failed` status. Its inline padding is `max(--sp-5, (100% - 72rem)/2 + --sp-5)`, which centres the text on the same 72rem measure as the page. |
 | **Focus** | 2 px `--focus` ring at 2 px offset on every button, input and select, at 7.54:1 against the ground. Never `outline: none` without a replacement. |
 

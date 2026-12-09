@@ -95,7 +95,14 @@ def test_every_statement_is_printed_verbatim_from_the_catalogue(
 
     _, out, _ = _demo(capsys)
 
-    for name in queries.REQUIRED_PARAMS:
+    # The catalogue is the report's own blocks plus the picker, and no third thing: `q0_ids` is the
+    # viewer's index of bindable ids (`DESIGN.md` §5), not a question the report answers, so printing
+    # it would invent a section the report does not have. A statement added to `queries/` therefore
+    # still has to be decided — it joins the report or it joins this one exemption, never neither.
+    printed = [block.name for section in report.SECTIONS for block in section.blocks]
+
+    assert sorted(queries.REQUIRED_PARAMS) == sorted([*printed, "q0_ids"])
+    for name in printed:
         assert queries.load(name) in out, f"{name} is not printed verbatim in the report"
 
 

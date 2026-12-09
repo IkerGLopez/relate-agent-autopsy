@@ -167,7 +167,9 @@ python -m http.server 8000 --directory viewer                          # termina
 
 Then open <http://127.0.0.1:8000/>. Three presets: the evidence behind one decision (Q1A, and Q1B as
 an ordered path), the sessions that share one document (Q2), and the decisions no valid policy
-covers (Q3). Each panel prints the statement it ran. Every node and edge the page draws comes from a
+covers (Q3). A parameter is a dropdown read from the bundle by `q0_ids`, so the page offers the ids
+the committed store actually holds instead of asking a reader to guess one. Each panel prints the
+statement it ran. Every node and edge the page draws comes from a
 result row of that statement, and node positions come from an identity hash, so two reloads of the
 same store produce the same picture. The visual system is `design/system.md`; every token is written
 once, in `viewer/styles.css`, and `tests/test_viewer.py` fails if a colour literal appears outside
@@ -191,7 +193,7 @@ server.
 | `corpus/` | the demo documents as Markdown, referenced by `chunk_id` and pinned by `text_sha256` | yes (M1) |
 | `policies/` | the rules as data, one entry per `Policy` node, bound to the chunk that states them | yes (M2) |
 | `store/autopsy.rl` | the committed single-file store — **the deliverable** — plus its readable `.manifest.json` | yes (M2) |
-| `queries/` | the four statements behind the three questions, with the rows each answers | yes (M3) |
+| `queries/` | the five statements — the four behind the three questions, plus the picker — with the rows each answers | yes (M3) |
 | `src/autopsy/` | the package: the command surface and the Relate seam | yes |
 | `tests/` | the pytest suite, one behaviour per test | yes |
 | `odd/tasks/` | the specification each milestone was built and verified against | yes |

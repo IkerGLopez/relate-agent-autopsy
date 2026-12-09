@@ -1,5 +1,10 @@
 """The three demonstration queries, loaded from the text in ``queries/``.
 
+`q0_ids` travels with them because it is the same kind of artefact — a statement, bound and never
+interpolated — but it answers no question of its own: it returns the ids the bundle actually holds,
+so the viewer can offer a parameter as a choice instead of asking a reader to guess an identifier
+(`DESIGN.md` §5).
+
 `DESIGN.md` §3 states each statement, and `queries/` is their single home: the
 file on disk is what runs, so the design text, the test and M4's report cannot
 drift into three copies of the same Cypher. This module only loads, binds and
@@ -27,6 +32,10 @@ QUERY_DIR = Path(__file__).resolve().parents[2] / "queries"
 #: Declared here so a caller cannot misspell one into silence: an unbound
 #: parameter is an empty match, not a failure, on the engine side.
 REQUIRED_PARAMS: Mapping[str, tuple[str, ...]] = {
+    # The picker names the ids the four statements below bind, so a parameter can be chosen from
+    # what the store holds rather than typed from memory (`DESIGN.md` §5). It takes none: it asks
+    # the same question of every call.
+    "q0_ids": (),
     "q1a_evidence": ("decision_id",),
     "q1b_chain": ("decision_id",),
     "q2_fanout": ("document_id",),
