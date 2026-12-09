@@ -1505,3 +1505,28 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   `traces/`, `corpus/`, `policies/` and `store/`, none of which the record commit touches, and its
   385.70s run at `be0aff0` is the one recorded. The video (OW14) and the filing (OW15) remain the
   human author's and remained absent when this entry was written.
+
+- **L25 (2026-12-09)** — Human's instructions, verbatim: *"Mergea a main."* and then *"Dale. También
+  haz push."* The first authorised the merge; the second authorised recording it here and delivering it.
+
+  **The merge was a fast-forward, not a merge commit.** `docs/m7-submission` was `main` plus
+  `9294a9f` and `7686627`, so `git.exe merge --ff-only docs/m7-submission` moved `main` from
+  `be0aff0` to `7686627427b2cd279b3f06756e02306500c6f511` and wrote no new object; `git rev-parse main
+  docs/m7-submission` answered that one id and the tree stayed clean. `autopsy verify` then ran on
+  `main` itself — not on the branch — and answered `store/autopsy.rl: equal — 4 statements, session
+  provenance, 80 nodes and 128 relationships agree with a rebuild from the committed sources.`, exit 0,
+  with the bundle's sha256 `f40f6eab…7198bf6` identical before and after.
+
+  **The push is the one delivery act of the session, and it is the human's.** `git.exe push origin main`
+  answered `9da141a..7686627  main -> main`, exit 0, and `git.exe fetch` then read `origin/main` as
+  `7686627427b2cd279b3f06756e02306500c6f511` — the same id as local `main`. It is recorded because it
+  was authorised and observed, not because an agent may repeat it: S10 stands, and the next push needs
+  the same explicit instruction.
+
+  **What the push carried and what it did not.** Three commits: `be0aff0` (the M6 picker fix that was
+  already ahead of `origin/main`), `9294a9f` and `7686627` — `PLAN.md` and
+  `odd/tasks/m7-submission.md`, nothing else. No source, no test, no trace, no store byte and no viewer
+  file changed, so `verify`'s answer is the one `be0aff0` already carried. M7 stays *closed with gaps*:
+  DoD 3 (OW14, the video) and DoD 4 (OW15, the filing) remain the human author's and remain absent, and
+  S9's documentation-only addendum is still the only route that moves principle VII to `implemented and
+  verified`.
