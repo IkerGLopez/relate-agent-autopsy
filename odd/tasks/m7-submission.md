@@ -278,8 +278,9 @@ wrong thing.
 
 - **L8 (2026-12-09)** — T5 and T6: the final verification re-observed, and the milestone closed in the
   wording S5 allows. Branch `docs/m7-submission` fast-forwarded onto `main` at `be0aff0` (`merge
-  --ff-only`, no history rewritten); clean tree; `relate serve` stopped — `pgrep -f relate` answered
-  nothing, which is S2's precondition because a running server holds the bundle's exclusive lock.
+  --ff-only`, no history rewritten); clean tree; no `relate` process at all (`pgrep -af bin/relate`
+  empty, and no `relate serve` in `ps -eo pid,args`), which is S2's precondition because a running
+  server holds the bundle's exclusive lock.
 
   | Check | Observed on `be0aff04e937cb6c812ca49b66a2b92523f1248d` |
   | --- | --- |
@@ -303,3 +304,14 @@ wrong thing.
   commit after the filing, on the human's explicit authorisation, is the only route that moves principle
   VII to `implemented and verified`. Nothing was pushed, so no CI run exists for this branch, and every
   platform other than WSL2 x86_64 stays unverified.
+
+
+- **L9 (2026-12-09)** — Two corrections to L8 as it landed in `9294a9f`. The process line read
+  "`pgrep -f relate` answered nothing", which is not a check: the pattern matches this session's own
+  launcher, because the repository path contains `relate-hackathon-2026`. What was observed is
+  `pgrep -af bin/relate` empty and no `relate serve` in `ps -eo pid,args` — no process held the
+  bundle's lock, which is S2's precondition, and L8 now says exactly that. And the record commit was
+  verified rather than assumed: on `9294a9f`, with a clean tree and no `relate` process, `autopsy
+  verify` answered `equal` (4 statements, session provenance, 80 nodes, 128 relationships) and
+  `sha256sum store/autopsy.rl` returned `f40f6eab…7198bf6` before and after. The suite was not re-run
+  there: it reads no file these commits touch. S3 and S4 stay pending, as L8 says.

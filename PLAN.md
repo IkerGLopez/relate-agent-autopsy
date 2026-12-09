@@ -1452,7 +1452,8 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   **T5, re-observed rather than inherited.** The brief's figures were the premise, not the evidence, so
   the three commands ran again on the branch fast-forwarded to `be0aff0` — the commit `main` carries,
   and the last commit whose tree any check reads. Observed 2026-12-09 (WSL2, Linux 6.6, Python 3.12.3,
-  uv 0.12.14, `relate` v1.3.0, git 2.51.0.windows.1, clean tree, `pgrep -f relate` answering nothing,
+  uv 0.12.14, `relate` v1.3.0, git 2.51.0.windows.1, clean tree, no `relate` process at all
+  (`pgrep -af bin/relate` empty, and no `relate serve` in `ps -eo pid,args`),
   so no server held the bundle's exclusive lock): `uv run python -m autopsy verify` →
   `store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree
   with a rebuild from the committed sources.`, exit 0; `sha256sum store/autopsy.rl` →
@@ -1475,3 +1476,32 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   documentation-only commit after the filing, on the human's explicit authorisation — is the only route
   that moves principle VII to `implemented and verified`. No push, no pull request, no merge:
   `docs/m7-submission` stops where it is.
+
+
+- **L24 (2026-12-09)** — Two corrections to L23 as it first landed in `9294a9f`, and the re-observation
+  that closes the gap L20 named.
+
+  **The process check was written wrong.** L23 said "`pgrep -f relate` answering nothing", which is not
+  a check: that pattern matches this session's own launcher, because the repository path contains
+  `relate-hackathon-2026`, so it answers with a live PID and would read as a server. What was actually
+  observed, and what L23 now says, is narrower and true: `pgrep -af bin/relate` is empty and `ps -eo
+  pid,args` carries no `relate serve` (nor any other `relate` subcommand), so no process held the
+  bundle's exclusive lock while `verify` and the suite ran. The distinction matters for S2: a false
+  positive here would make the precondition unfalsifiable, which is the shape §VII rejects.
+
+  **The record commit is itself verified.** L20 recorded that a re-run on the record commit was
+  "expected `equal` and … not the same thing as observed", and stopped there. This session closed that:
+  after `9294a9f` landed, `uv run python -m autopsy verify` on that exact commit answered
+  `store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree
+  with a rebuild from the committed sources.` with exit 0, and `sha256sum store/autopsy.rl` returned
+  `f40f6eabfa548d7d35e92d2f80e5e75832a682c6978d9dcab81eab3967198bf6` before and after — the clean
+  tree at `9294a9f` (`git status` empty, no `relate` process). The commit that carries this line
+  differs from `9294a9f` in prose only: `git diff --stat 9294a9f` is this entry, the corrected
+  sentence in L23 and the matching one in `odd/tasks/m7-submission.md`. So the id the submission
+  names is `9294a9f` or its successor by exactly that diff, and which of the two is `git show
+  --stat`, not a claim here.
+
+  **Not verified, unchanged.** The suite was not re-run on `9294a9f`: it reads `src/`, `tests/`,
+  `traces/`, `corpus/`, `policies/` and `store/`, none of which the record commit touches, and its
+  385.70s run at `be0aff0` is the one recorded. The video (OW14) and the filing (OW15) remain the
+  human author's and remained absent when this entry was written.
