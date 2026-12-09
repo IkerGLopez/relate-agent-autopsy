@@ -79,7 +79,7 @@ result is not evidence (`CONSTITUTION.md` §1).
 | T2 | Register this session in `PLAN.md` §8 as L20, with the human's request quoted verbatim, the baseline re-observed on the branch, and the CI run `47095758160` anchored in L19's evidence. | S6, S8 | parent, inline | same commit as T1 |
 | T3 | Correct `README.md`'s "Source paths are recorded as spelled" bullet: OW20 closed it on 2026-12-01 and the bullet still describes the pre-fix behaviour. The check that refutes it is a build with relative arguments and one with absolute arguments compared field by field. | S6, S8 | parent, inline | `docs(m7): retire the source-path bullet OW20 already closed` |
 | T4 | Write the freeze checklist into `PLAN.md` §3 M7 and restate §4's OW14/OW15 rows with owner, target and the evidence each one still owes. | S1, S3, S4 | parent, inline | `docs(m7): book the freeze checklist and the two human-owned items` |
-| T5 | Run the final verification on the frozen commit and record it: `verify`, the bundle's sha256 before and after, the suite, the commit id and the environment. | S2, S8 | parent, inline | `docs(m7): record the verification of the frozen commit` |
+| T5 | Run the final verification on the frozen commit and record it: `verify`, the bundle's sha256 before and after, the suite, the commit id and the environment. | S2, S8 | parent, inline | `docs(m7): record the verification of the frozen commit and close the milestone with its gaps` |
 | T6 | Record the closure in `PLAN.md` §5 for principle VII, in the wording S5 allows, with S3 and S4 pending until S9's addendum exists. | S5, S6, S9 | parent, inline | same commit as T5 |
 
 Tasks T1–T6 are documentation only. No task in M7 changes `src/`, `tests/`, `queries/`, `corpus/`,
@@ -220,3 +220,86 @@ wrong thing.
   then the two human items decide what the closure may say — the video (OW14) against the frozen store
   and the Devpost filing (OW15) before Fri 11 Dec 12:00 CET. The record is written so that either
   outcome is one edit away and neither is assumed.
+- **L7 (2026-12-09)** — Human's request, verbatim:
+
+  > Cerrá el milestone M7 en este repositorio (D:\dev\relate-hackathon-2026, WSL2, usar git.exe
+  >    porque el repo vive en un disco Windows). Hoy es mié 9 Dic 2026; el code freeze es jue 10 Dic
+  >    18:00 CET y el filing de Devpost vence vie 11 Dic 12:00 CET.
+  >
+  >    PRIMERO LEÉ, EN ESTE ORDEN, Y NO ESCRIBAS NADA ANTES DE TERMINAR:
+  >    CONSTITUTION.md → PLAN.md → DESIGN.md → AGENTS.md → odd/tasks/m7-submission.md (leé hasta
+  >    ## Log, incluido el Log). Si sigue existiendo, PLAN.md §3 M7, §3.1, §4 y §5 son la autoridad
+  >    del plan.
+  >
+  >    ESTADO OBSERVADO HOY (verificalo, no lo heredes — S6 exige re-observar, no recordar):
+  >    - rama main, árbol limpio, `main` adelante de origin/main por 1 commit: be0aff0
+  >      "feat(m6): read each parameter's options from the store, not the page" (el picker q0_ids del
+  >      viewer; commiteado a main por decisión explícita del autor humano).
+  >    - última corrida de la suite sobre be0aff0: 360 passed en 302.49s.
+  >    - `python -m autopsy verify`: equal — 4 statements, session provenance, 80 nodes, 128
+  >      relationships.
+  >    - sha256 de store/autopsy.rl: f40f6eabfa548d7d35e92d2f80e5e75832a682c6978d9dcab81eab3967198bf6.
+  >    - odd/tasks/m7-submission.md tiene T1–T6; quedan abiertos T5 y T6. Leé T5, T6 y S1–S10 antes
+  >      de proponer nada.
+  >
+  >    QUÉ FALTA, EN SUS TÉRMINOS:
+  >    - T5 (S2, S8): correr la verificación final SOBRE EL COMMIT EXACTO QUE SE ENTREGA, con árbol
+  >      limpio y `relate serve` detenido (un server vivo retiene el lock del bundle): `uv run python -m
+  >      autopsy verify`, sha256 del bundle antes y después (no puede moverse), la suite completa, el id
+  >      del commit y la línea de entorno (WSL2 Linux 6.6, Python 3.12.3, uv 0.12.14, relate v1.3.0).
+  >      Grabá el commit id, nunca "la rama".
+  >    - T6 (S5, S6, S9): registrar el cierre en PLAN.md §5, fila del principio VII, en la única
+  >      redacción que S5 permite — implemented and verified, o closed with gaps — nombrando los checks
+  >      que corrieron, el commit sobre el que corrieron y toda afirmación que quedó sin verificar. Nada
+  >      de "casi". S3 (video) y S4 (Devpost) quedan declarados pendientes hasta que exista el addendum
+  >      de S9, que requiere autorización explícita del autor humano y es un único commit docs-only.
+  >
+  >    RESTRICCIONES QUE NO SE NEGOCIAN:
+  >    - S1: después del freeze no cambia nada bajo src/, tests/, queries/, corpus/, policies/,
+  >      traces/, store/ ni viewer/ sin aprobación explícita registrada en PLAN.md §8. Un archivo de
+  >      documentación no es fuente, pero un edit post-freeze igual se registra con su autorización.
+  >    - S10: no push, no pull request, no merge, no release. Esos son del autor humano. Los commits de
+  >      M7 van a docs/m7-submission y se detienen ahí; si preferís otra rama, preguntá antes. Nunca
+  >      reescribas historia (be0aff0 no se toca).
+  >    - Todo commit es Conventional Commit en inglés, body que registre qué se verificó y qué no. Un
+  >      check no corrido o rojo se nombra como tal, jamás se implica verde.
+  >    - La suite tarda ~5 minutos en este disco: corréla en background, no en foreground.
+  >    - Antes de arrancar, chequeá el switch de review del usuario con `gentle-ai review mode status`
+  >      (no lo cambies) y si está prendido, pasá por assess antes de dar nada por cerrado.
+  >
+  >    DECISIONES QUE NECESITO DE MÍ, NO TUYAS, Y QUE NO INVENTES:
+  >    - S3 (OW14, el video contra el store congelado) y S4 (OW15, el filing): están pendientes y sólo
+  >      el autor humano puede producirlos. Si no existen todavía, el cierre es closed with gaps y el gap
+  >      se nombra.
+  >
+  >    ENTREGABLE: la evidencia de T5 re-observada sobre el commit final, el registro de T6 en PLAN.md
+  >    §5, el estado de S3/S4 escrito sin adornos, y el id del commit que se entrega. Al terminar,
+  >    decime explícitamente qué quedó verificado, qué no, y qué decisión te falta de mí.
+
+- **L8 (2026-12-09)** — T5 and T6: the final verification re-observed, and the milestone closed in the
+  wording S5 allows. Branch `docs/m7-submission` fast-forwarded onto `main` at `be0aff0` (`merge
+  --ff-only`, no history rewritten); clean tree; `relate serve` stopped — `pgrep -f relate` answered
+  nothing, which is S2's precondition because a running server holds the bundle's exclusive lock.
+
+  | Check | Observed on `be0aff04e937cb6c812ca49b66a2b92523f1248d` |
+  | --- | --- |
+  | `uv run python -m autopsy verify` | `store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree with a rebuild from the committed sources.`, exit 0 |
+  | `sha256sum store/autopsy.rl` | `f40f6eabfa548d7d35e92d2f80e5e75832a682c6978d9dcab81eab3967198bf6` before the run and again after the suite |
+  | `uv run pytest -q` | **360 passed**, exit 0, 385.70s |
+  | environment | WSL2, Linux 6.6, Python 3.12.3, uv 0.12.14, `relate` v1.3.0, git 2.51.0.windows.1 |
+
+  The numbers were re-run, not inherited: the brief quoted `302.49s` for the same 360 tests on the same
+  disk, and this run measured `385.70s` against the same count. `store/` and `traces/` never appeared in
+  `git status`, and the bundle's digest is identical before and after every command, so neither the
+  check nor the suite moved the deliverable.
+
+  **T6's record**: `PLAN.md` §3 M7 now carries this milestone's status at close and §5's row for
+  principle VII reads **closed with gaps (§4)**, with DoD 3 (OW14, the video) and DoD 4 (OW15, the
+  Devpost filing) named by id and every remaining unverified claim listed rather than absorbed. §8 L23
+  is the plan's copy of that evidence.
+
+  **Still owed, and not claimed**: S3 and S4 are the human author's and do not exist as of this commit,
+  so they stay `pending` in §4 and no agent step stands in for them. S9's single documentation-only
+  commit after the filing, on the human's explicit authorisation, is the only route that moves principle
+  VII to `implemented and verified`. Nothing was pushed, so no CI run exists for this branch, and every
+  platform other than WSL2 x86_64 stays unverified.

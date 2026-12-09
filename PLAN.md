@@ -641,6 +641,20 @@ for DoD 5 this session is where the closure lands: pre-freeze, with the video an
 pending, and — only on the human's explicit authorisation — a single documentation-only commit after
 the filing that pastes the evidence and may move principle VII to `implemented`.
 
+**Status at close (2026-12-09): closed with gaps.** The two gaps are DoD 3 and DoD 4 — the video and
+the Devpost filing — and both are the human author's; this plan records neither until it exists. DoD 2
+and DoD 5 are the agent's and were observed before the freeze on
+`be0aff04e937cb6c812ca49b66a2b92523f1248d`, with a clean tree and no `relate serve` running (WSL2,
+Linux 6.6, Python 3.12.3, uv 0.12.14, `relate` v1.3.0): `uv run python -m autopsy verify` →
+`store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree with
+a rebuild from the committed sources.`, exit 0; `uv run pytest -q` → **360 passed**, exit 0, 385.70s;
+`sha256sum store/autopsy.rl` → `f40f6eabfa548d7d35e92d2f80e5e75832a682c6978d9dcab81eab3967198bf6`
+before and after both commands, so neither the check nor the suite moved the deliverable. The counts
+the 2026-12-03 progress blocks above quote (27 nodes, 34 relationships, 219 passed) are history by
+commit and stay labelled as such rather than restated here. Principle VII's row in §5 carries the
+outcome; OW14 and OW15 stay `pending`, and S9's post-freeze documentation-only commit remains the only
+route that may move that row to `implemented and verified`.
+
 ### 3.1 What gets cut first, in order
 
 When the calendar slips, cut from the top of this list, never from the milestones M1–M5 themselves:
@@ -700,9 +714,10 @@ stopped — the run that was owed after the lock finding below. |
 
 ## 5. Per-principle status
 
-Status vocabulary is the constitution's: `implemented`, `pending`, `not applicable to the demo`.
-Six of the seven are `implemented` — `VI` at M1, `II` at M2, `III` at M3, `IV` at M4, `I` at M5 and
-`V` at M7 — and the seventh is `pending`, its row naming the milestone that closes it.
+Status vocabulary is the constitution's: `implemented`, `pending`, `not applicable to the demo`, plus
+the two closure outcomes of §4. Six of the seven principles are `implemented` — `VI` at M1, `II` at
+M2, `III` at M3, `IV` at M4, `I` at M5 and `V` at M7 — and the seventh closes at M7 as **closed with
+gaps**, its row naming the two items it still owes.
 
 | Principle | Status | Justification |
 | --- | --- | --- |
@@ -712,7 +727,7 @@ Six of the seven are `implemented` — `VI` at M1, `II` at M2, `III` at M3, `IV`
 | **IV. Replay Without Secrets or Network** | implemented at M4 | `demo` and `verify` run from the committed bundle and the committed sources with no network, no credential and no `.env`, and a test makes `socket.socket` and `socket.create_connection` raise while the demo still answers. The optional live producer now exists behind `record` and is not part of that path: no module on `build`/`demo`/`verify`'s import path reaches the transport (`import autopsy.__main__` may not reach the live path, pinned by a test), and three recorded runs are committed beside the fixtures after `odd/tasks/data-mass.md` T1 admitted them, so the bundle carries them and `verify` answers `equal`. The gap this row used to name is closed rather than absorbed: two live sessions could no longer be built together (`Task 't1'` disagreed on `created_at`), and the admission gave every run its own task. The other half L21 named is repaired by L22: no malformed-step message embeds a provider-chosen id, which stays in the recorded field where the producer rewrites it, so no free text carries provider bytes into `error_message` (§2 VI). §8 records both. |
 | **V. Retry the Plumbing, Fail Fast on Logic** | implemented at M7 | Both halves are in the committed store. The retry half: `s3` records a failed call, its error and the retry as four distinct steps, so the store shows one node per attempt and a `RETRIED_AS` edge that carries the backoff. The abort half: `s4` calls a tool the session does not have, the trace's logic `error_kind` (`invalid_tool`) ends the run, and the store keeps `ToolCall s4-tc1` with `status='error'`, `error_kind='invalid_tool'` and `at_step=2` of `step_count=4` while keeping no `Decision`, no `Effect` and no `RETRIED_AS` for that session — the failure is recorded and visible, and the session decides nothing. Q3 answers no row for `s4`: a session that aborts commits no decision to be uncovered. This row was the gap (`odd/tasks/m7-reopen.md` S2) until the abort landed on `feat/m7-v-abort`; its earlier `pending` reading is history. |
 | **VI. No Secrets, No Personal Data** | implemented at M1 | Sanitizer with a failing-then-passing test (`tests/test_sanitize.py`), enforced on read by `load_trace`; `.env.example` is the only secrets artefact; `grep` over `traces/` and `corpus/` returns no match (recorded in §3 M1). The caps §VI asks for belong to the one command that spends: `record` enforces 12 steps and 40 000 tokens in the loop, reads all five live variables from the environment, names every missing one and writes nothing when it does. The replay path needs neither caps nor a key, because it makes no call. |
-| **VII. Verified, or Declared Unverified** | pending — the ledger exists, two items are owed | M7 writes the ledger, not the verdict. Recorded on `docs/m7-submission` with a clean tree (WSL2, Linux 6.6, Python 3.12.3, uv 0.12.14, `relate` v1.3.0, no `relate serve`): the store regenerates (`verify` → `equal`, 4 statements, session provenance, 27 nodes and 34 relationships), the suite is **219 passed**, the bundle's sha256 `8a5c0032…a609fe95` is identical before and after both, and `README.md`'s unverified section now says what is true — the viewer's Q1B readability is not claimed, the live path does not exist, principle V's abort half is undemonstrated, source paths are declarations and location is not established, concurrency is refused rather than supported, and CI is evidence and never a gate. `README.md`'s one stale bullet (source paths as the pre-OW20 build recorded them) was the single known contradiction between the documents and is retired. What keeps this row at `pending` is exactly DoD 3 and DoD 4: the video (OW14) and the Devpost filing (OW15) are the human author's, and as of this commit neither exists. The row moves to `implemented` only through the documentation-only commit the human authorised after the filing (`PLAN.md` §3 M7, `odd/tasks/m7-submission.md` S9); if that evidence never arrives the row stays `pending` and the milestone closes as *closed with gaps*, naming both by id. |
+| **VII. Verified, or Declared Unverified** | closed with gaps (§4) — the ledger is written, two DoD items are unverified | The ledger is written, and the checks behind it ran on `be0aff04e937cb6c812ca49b66a2b92523f1248d` with a clean tree and `relate serve` stopped (WSL2, Linux 6.6, Python 3.12.3, uv 0.12.14, `relate` v1.3.0): `autopsy verify` → `equal`, 4 statements, session provenance, 80 nodes and 128 relationships; `uv run pytest -q` → **360 passed**, exit 0; the bundle's sha256 `f40f6eab…7198bf6` identical before and after. Two DoD items cannot be closed by any agent step and do not exist as of this commit: **DoD 3 (OW14, the video)** — the four statements of `queries/` live against the committed bundle, without editing out a failure — and **DoD 4 (OW15, the Devpost filing)** before Fri 11 Dec 12:00 CET. Everything else this ledger declares stays declared and unverified rather than claimed: the viewer's Q1B panel readability (M6's cosmetic gap), retrieval quality on a four-document corpus (§1.3), the `openai` row of the provider table, concurrency, any platform other than WSL2 x86_64, and CI — no run exists for `docs/m7-submission`, because nothing was pushed. The row moves to `implemented and verified` only through the documentation-only commit the human authorised after the filing (§3 M7, `odd/tasks/m7-submission.md` S9); until that evidence arrives the milestone closes as *closed with gaps*, naming both by id. |
 
 ---
 
@@ -1426,3 +1441,37 @@ y  cómo se va a hacer."* The plan was answered in full before any code, and the
   messages stop carrying ids, it does not make the sanitizer smarter about them. Nothing was pushed,
   so no CI run exists, and the joint build of two live traces (`Task 't1'`) stays open, as declared
   above.
+
+- **L23 (2026-12-09)** — Human's request, verbatim (excerpt; the full text is
+  `odd/tasks/m7-submission.md` L7): *"Cerrá el milestone M7 en este repositorio … ENTREGABLE: la
+  evidencia de T5 re-observada sobre el commit final, el registro de T6 en PLAN.md §5, el estado de
+  S3/S4 escrito sin adornos, y el id del commit que se entrega."* Reading protocol reported **read**;
+  no conflict between the request and `CONSTITUTION.md` — it asks for M7's own remaining scope (T5,
+  T6), it keeps S1's freeze and S10's prohibition, and it invents no evidence for the two human items.
+
+  **T5, re-observed rather than inherited.** The brief's figures were the premise, not the evidence, so
+  the three commands ran again on the branch fast-forwarded to `be0aff0` — the commit `main` carries,
+  and the last commit whose tree any check reads. Observed 2026-12-09 (WSL2, Linux 6.6, Python 3.12.3,
+  uv 0.12.14, `relate` v1.3.0, git 2.51.0.windows.1, clean tree, `pgrep -f relate` answering nothing,
+  so no server held the bundle's exclusive lock): `uv run python -m autopsy verify` →
+  `store/autopsy.rl: equal — 4 statements, session provenance, 80 nodes and 128 relationships agree
+  with a rebuild from the committed sources.`, exit 0; `sha256sum store/autopsy.rl` →
+  `f40f6eabfa548d7d35e92d2f80e5e75832a682c6978d9dcab81eab3967198bf6` before and after that run;
+  `uv run pytest -q` → **360 passed**, exit 0, **385.70s**; the same sha256 after the suite, and
+  `git status` clean throughout. The brief reported `302.49s` for the same 360 tests on the same disk;
+  this run measured `385.70s`, which is recorded because S6 asks for the observation and not for the
+  number that was expected.
+
+  **T6, in the wording S5 allows.** `PLAN.md` §5's row for principle VII reads **closed with gaps**,
+  the two gaps named by id — DoD 3 (OW14, the video) and DoD 4 (OW15, the Devpost filing) — and every
+  claim that stays unverified listed rather than absorbed: the viewer's Q1B readability, retrieval on a
+  four-document corpus, the `openai` row of the provider table, a joint build of two live traces,
+  concurrency, any platform other than WSL2 x86_64, and CI for this branch, which no run supports
+  because nothing was pushed. §3 M7 carries the same outcome as its status at close, so the milestone
+  and the principle cannot disagree.
+
+  **Not done, and not implied.** S3 and S4 stay `pending` in §4: the video and the filing are the human
+  author's, they do not exist as of this commit, and nothing here claims them. S9's addendum — one
+  documentation-only commit after the filing, on the human's explicit authorisation — is the only route
+  that moves principle VII to `implemented and verified`. No push, no pull request, no merge:
+  `docs/m7-submission` stops where it is.
