@@ -164,6 +164,7 @@ neo4j, relate, cypher, graph-database, ai-agents, agent-observability, forensics
 | --- | --- |
 | Repository | `https://github.com/IkerGLopez/relate-agent-autopsy` |
 | Video | <https://youtu.be/TxtENVLjagU> — unlisted, 1:12 (observed 2026-12-10) |
+| Filing | <https://devpost.com/software/agent-autopsy-nfwtyx> — submitted to the Relate by Neo4j Hackathon on 2026-12-10; the page answered HTTP 200 with Devpost's own `Submitted to` badge (`odd/tasks/m7-submission.md` L12) |
 | Try it out | `https://github.com/IkerGLopez/relate-agent-autopsy#setup-and-run` (no hosted instance: the deliverable is a file, and the demo is local by design) |
 | Store a judge inspects | `store/autopsy.rl` (single file, 53 248 bytes) |
 

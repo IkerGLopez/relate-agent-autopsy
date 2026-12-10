@@ -81,8 +81,9 @@ result is not evidence (`CONSTITUTION.md` §1).
 | T4 | Write the freeze checklist into `PLAN.md` §3 M7 and restate §4's OW14/OW15 rows with owner, target and the evidence each one still owes. | S1, S3, S4 | parent, inline | `docs(m7): book the freeze checklist and the two human-owned items` |
 | T5 | Run the final verification on the frozen commit and record it: `verify`, the bundle's sha256 before and after, the suite, the commit id and the environment. | S2, S8 | parent, inline | `docs(m7): record the verification of the frozen commit and close the milestone with its gaps` |
 | T6 | Record the closure in `PLAN.md` §5 for principle VII, in the wording S5 allows, with S3 and S4 pending until S9's addendum exists. | S5, S6, S9 | parent, inline | same commit as T5 |
+| T7 | The S9 addendum, after the filing: paste the Devpost URL and the author's attestation of the take into `PLAN.md` §3 M7, §4, §5 and `odd/submission/devpost.md` §1.5, and move principle VII to `implemented and verified`. | S3, S4, S9 | parent, inline | `docs(m7): record the filing and the take's attestation, and close the ledger` |
 
-Tasks T1–T6 are documentation only. No task in M7 changes `src/`, `tests/`, `queries/`, `corpus/`,
+Tasks T1–T7 are documentation only. No task in M7 changes `src/`, `tests/`, `queries/`, `corpus/`,
 `policies/`, `traces/`, `store/` or `viewer/`; if one turns out to need it, S1 applies and the work
 stops until the human author says otherwise. Risk for every commit in this milestone: `none` — the
 change is prose, and no behaviour that a test could pin changes. The one check T3 owes is a build
@@ -346,3 +347,35 @@ wrong thing.
   **closed with gaps**: S4, the Devpost filing, does not exist yet — no project URL, no filing date —
   and S9 is one commit that needs both. The video URL is recorded so the filing can name it; the rest
   stays owed, named and unclaimed.
+
+- **L12 (2026-12-10)** — The filing exists and the take is attested, so S9's addendum is this commit:
+  row VII of `PLAN.md` §5 moves to **implemented and verified**, and OW14 and OW15 in §4 move to
+  `done`.
+
+  The human's messages, verbatim: "Sí hay URL de DevPost:
+  https://devpost.com/software/agent-autopsy-nfwtyx" and, on the next line, "Ya esta entregado,
+  submitted." Asked for the one claim no agent observation can supply — whether the take shows the four
+  statements of `queries/` live against the committed bundle and the `verify` line, without editing out
+  a failure — the author answered "Sí, la toma lo muestra" and selected the option whose text was
+  "Atestiguo que se ven Q1A, Q1B, Q2, Q3 y la línea de verify, sin cortes".
+
+  **What was observed on the page, and how.** The first attempt, from the agent's default fetch
+  routing, answered **HTTP 403** — Devpost's bot protection, which is evidence about the fetch and not
+  about the page. The second, `curl` with a browser user agent, answered **HTTP 200**, 132 438 bytes,
+  and the HTML carries: the title `Agent Autopsy | Devpost`; Devpost's own `Submitted to` badge followed
+  by the hackathon `Relate by Neo4j Hackathon`; the repository link
+  `github.com/IkerGLopez/relate-agent-autopsy`; an embedded `youtube.com/embed/TxtENVLjagU`, the same id
+  L11 recorded; and the built-with tags `neo4j, relate, cypher, graph-database, ai-agents,
+  agent-observability, forensics, python, python3, uv, pytest, static-site, no-framework`.
+
+  **What this entry does not claim.** The page was read as public HTML, not from an authenticated
+  submitter view, so "submitted" rests on Devpost's own badge plus the author's statement, never on an
+  agent step that filed it. DoD 3 rests on the author's attestation alone: no agent watched the take,
+  and L11's two observations — the uploaded title cut after `agent`, and 1:12 against a shot list that
+  budgets 1:52 — stay unrefuted by it, recorded as history rather than resolved. Nothing in this commit
+  touches `src/`, `tests/`, `queries/`, `corpus/`, `policies/`, `traces/`, `store/` or `viewer/`, so the
+  counts §5 row VII quotes are the ones observed at `be0aff0` and are labelled with that commit instead
+  of re-run here.
+
+  Files: `PLAN.md` §3 M7, §4 (OW14, OW15), §5 row VII and §8 L27; this document's task table and this
+  entry; `odd/submission/devpost.md` §1.5.
