@@ -197,7 +197,7 @@ vale la pena conservar si ocurren, con el texto exacto observado el 2026-12-09:
 la deja afuera; `PLAN.md` §5 fila VII lleva `360 passed` en `be0aff0`, y el mismo número se observó en
 `6a2dc9a` el 2026-12-09 (L2 abajo). El bloque de cinco comandos del README imprimía `350 passed`
 (`README.md`, paso 5) hasta el 2026-12-09 — una cifra anterior al trabajo de `data-mass`; ahora dice
-`360`, y ese cambio es del autor humano, que lo commitea. Una línea verde fabricada es el único error
+`360`, y ese cambio está commiteado. Una línea verde fabricada es el único error
 irrecuperable de esta grabación.
 
 ## Grabación y subida

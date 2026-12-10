@@ -193,7 +193,7 @@ Do **not** put the full suite on screen: `uv run pytest -q` takes about four min
 leaves it out; `PLAN.md` §5 row VII carries `360 passed` at `be0aff0`, and the same count was observed
 at `6a2dc9a` on 2026-12-09 (L2 below). The README's
 five-command block printed `350 passed` (`README.md`, step 5) until 2026-12-09 — a figure older than
-the `data-mass` work; it now reads `360`, and that edit is the human author's to commit. A fabricated
+the `data-mass` work; it now reads `360`, and that edit is committed. A fabricated
 green line is the one unrecoverable error in this recording.
 
 ## Recording and upload
