@@ -322,3 +322,27 @@ wrong thing.
   push that followed produced the two runs above. The suite therefore also ran on a Linux runner at the
   delivered commit; it stays evidence, never a gate (R5). S3 and S4 are untouched by this and stay
   pending.
+
+- **L11 (2026-12-10)** — The video exists; only its upload is recorded, and S3 is not claimed by it.
+  The human author uploaded the demo take and supplied the link, <https://youtu.be/TxtENVLjagU> (id
+  `TxtENVLjagU`, published `2026-12-10T14:02:09-08:00` = 2026-12-10 23:02 CET). Read from YouTube
+  itself rather than from the report: the oembed endpoint answered **HTTP 200**, so the video is not
+  private; the watch page answered `"isUnlisted":true` and `"lengthSeconds":"72"`, so it is
+  **unlisted**, which is the shape rules §4 ask for because a judge needs no login, and **1:12**, well
+  inside the two-minute cap. `odd/submission/devpost.md` §1.5 now names it.
+
+  **What this entry does not claim.** No agent observation establishes DoD 3, because DoD 3 is a claim
+  about what the take shows: the four statements of `queries/` live against the committed bundle,
+  without editing out a failure. Two observable facts argue for a check instead of an assumption. The
+  title reads `Agent Autopsy — forensics for agent` — the one `odd/submission/video.md` plans,
+  `Agent Autopsy — forensics for agent decisions (Relate by Neo4j Hackathon)`, is cut after `agent`, so
+  at least one field was truncated at upload. And 1:12 is forty seconds shorter than the 1:52 the shot
+  list budgets; cutting the two declared first candidates (the 0:06 manifest, 8 s, and the 1:40
+  `git log`, 5 s) leaves 1:39, so the take cannot follow that shot list shot for shot. Neither fact
+  substitutes for the author's attestation that Q1A, Q1B, Q2, Q3 and the `verify` line are all on
+  screen.
+
+  Consequently `PLAN.md` §4 does not move OW14 to `done`, and §5's row for principle VII stays
+  **closed with gaps**: S4, the Devpost filing, does not exist yet — no project URL, no filing date —
+  and S9 is one commit that needs both. The video URL is recorded so the filing can name it; the rest
+  stays owed, named and unclaimed.
